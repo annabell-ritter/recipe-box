@@ -99,7 +99,7 @@ export default function RecipesPage() {
           <HeadingIcon variant="recipes" />
           <div>
             <h1 className="text-2xl leading-tight sm:text-3xl">Your recipes</h1>
-            <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
+            <p className="mt-1 text-sm text-muted-foreground">
               Everything you love to cook, in one place.
             </p>
           </div>
