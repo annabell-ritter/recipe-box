@@ -36,6 +36,17 @@ have, substitutions, or techniques) and can follow up on earlier answers.
 - The AI receives the last 20 saved messages of the conversation plus the new
   question. Sending is limited per user to keep costs under control.
 
+## Recipe import
+
+The `/recipes/import` page reads a recipe from a photo or PDF (German or
+English) with the same AI, on the server only (`app/recipes/actions.ts` →
+`lib/ai.ts`). The result opens in the normal recipe form, so the user checks
+and corrects it before saving. The file is never stored by the app or in
+Supabase; it is only sent to OpenRouter and the model provider to be read.
+Photos are shrunk in the browser first; uploads are limited to 4 MB. A soft
+limit of about 10 imports per user per hour is counted in server memory, so
+it resets when a server instance restarts.
+
 ## Where things are
 
 - `lib/recipes.ts` and `lib/chats.ts`: the only places that query the

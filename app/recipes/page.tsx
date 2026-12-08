@@ -1,7 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChefHat, Pencil, Plus } from "lucide-react";
+import { ChefHat, FileUp, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HeadingIcon } from "@/components/heading-icon";
 import { DeleteRecipeButton } from "@/components/delete-recipe-button";
@@ -104,12 +104,21 @@ export default function RecipesPage() {
             </p>
           </div>
         </div>
-        <Button asChild className="shrink-0 px-3 sm:px-4">
-          <Link href="/recipes/new">
-            <Plus aria-hidden="true" />
-            New recipe
-          </Link>
-        </Button>
+        <div className="flex shrink-0 gap-2">
+          <Button asChild variant="outline" className="px-3 sm:px-4">
+            <Link href="/recipes/import">
+              <FileUp aria-hidden="true" />
+              <span className="sm:hidden">Import</span>
+              <span className="hidden sm:inline">Import photo/PDF</span>
+            </Link>
+          </Button>
+          <Button asChild className="px-3 sm:px-4">
+            <Link href="/recipes/new">
+              <Plus aria-hidden="true" />
+              New recipe
+            </Link>
+          </Button>
+        </div>
       </div>
       <Suspense fallback={<RecipeListSkeleton />}>
         <RecipeList />

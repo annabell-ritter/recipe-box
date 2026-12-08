@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import type { ChatMessage } from "@/lib/ai";
+import type { ChatMessage, ExtractedRecipe } from "@/lib/ai";
 
 /**
  * Test-only stand-in for the OpenRouter call, so Playwright tests make no
@@ -33,4 +33,13 @@ export function testSubstituteReply(messages: ChatMessage[]): string {
   const last = messages[messages.length - 1]?.content ?? "";
   const count = `${messages.length} message${messages.length === 1 ? "" : "s"}`;
   return `Test reply ${questionNumber} (received ${count}): ${last}`;
+}
+
+/** A fixed recipe the import page shows instead of reading the uploaded file. */
+export function testSubstituteExtraction(): ExtractedRecipe {
+  return {
+    title: "Test import: Apfelkuchen",
+    ingredients: "200 g Mehl\n3 Äpfel\n2 Eier",
+    instructions: "1. Äpfel schneiden.\n2. Teig rühren.\n3. 40 Minuten backen.",
+  };
 }
