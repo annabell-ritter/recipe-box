@@ -120,3 +120,112 @@ for each.
 ### Unused option on the logo component
 - **Finding:** `Wordmark` accepted a `className` option that nothing used.
 - **Fix:** removed (`components/wordmark.tsx`).
+
+---
+
+# Reflection: code review of the recipe import
+
+Branch `feature/recipe-import` (PR #9), reviewed on 2026-12-08 by the
+`ai-code-reviewer` agent before the first commit. This section lists the
+findings that were fixed and what was changed for each.
+
+### The tests used up the real import limit
+- **Finding:** the 10-imports-per-hour counter ran before the fake test AI
+  was checked, so every test run counted against the shared test user. After
+  about five runs in an hour, the import tests would start failing.
+- **Fix:** imports made with the fake test AI on the local dev server no
+  longer count towards the limit (`app/recipes/actions.ts`).
+
+### A cut-off answer was reported as "no recipe found"
+- **Finding:** `gpt-5-mini` spends part of its output allowance on reasoning,
+  and 4,000 tokens was too few for a long recipe. A cut-off answer failed to
+  parse and showed "We couldn't find a recipe in this file", with nothing in
+  the server log.
+- **Fix:** the allowance is now 16,000 tokens with reasoning effort set to
+  low. A cut-off or malformed answer raises its own error, shows "The recipe
+  could not be read right now" and is logged. "No recipe found" is shown
+  only when the model says the file holds no recipe (`lib/ai.ts`).
+
+### Transparent PNGs turned black
+- **Finding:** photos are converted to JPEG in the browser, and JPEG has no
+  transparency, so dark text on a transparent background became unreadable.
+  If the browser could not draw the image, a blank JPEG was sent.
+- **Fix:** the image is drawn on a white background first. If drawing fails,
+  the original file is sent instead (`components/recipe-import.tsx`).
+
+### Failed AI calls used up the limit
+- **Finding:** an import was counted before the model was called, so
+  OpenRouter errors and timeouts also counted. A user retrying during an
+  outage could lock themselves out for an hour.
+- **Fix:** only imports that got an answer from the model are counted.
+
+### The docs made the limit sound firm and the file sound unshared
+- **Finding:** AGENTS.md described the limit as 10 imports per hour, although
+  it is counted in the memory of one server instance and resets on restart.
+  "Never stored" did not say that the file is sent to OpenRouter.
+- **Fix:** AGENTS.md, CLAUDE.md and the code comment now call it a soft limit
+  per server instance, and say the file is sent to OpenRouter and the model
+  provider to be read but never stored by the app or in Supabase.
+
+### Messages were written in several places
+- **Finding:** "Please use a file under 4 MB" and "Please choose a photo or
+  PDF of a recipe." were typed separately in the page and the server action,
+  and not derived from the size limit.
+- **Fix:** both messages and the size in MB now live once in
+  `lib/import-limits.ts`, and both sides import them.
+
+### Leftover code
+- **Finding:** the import action had an unused first parameter, and the
+  review form had a `key` and counter that did nothing.
+- **Fix:** both removed.
+
+### Text was cut by a different length rule than the save check
+- **Finding:** the AI's text was cut by counting characters one way, while
+  the save check counts them another way. Text with emoji could pass the cut
+  but fail on saving.
+- **Fix:** the cut now uses the same counting as the save check.
+
+---
+
+# Reflection: security scan after the recipe import
+
+Branch `fix/security-scan-findings` (PR #10), after a `/security-scan` on
+2026-12-08 that ran the Supabase, Next.js and Vercel scanners. None of the
+findings were in the recipe import code. This section lists the findings that
+were fixed and what was changed for each.
+
+### A database function existed only in the live database
+- **Finding:** `public.rls_auto_enable()` and the event trigger `ensure_rls`
+  had been created by the dashboard's automatic-RLS option, so they were in
+  no migration file. The function is `SECURITY DEFINER` in the exposed
+  `public` schema, and `anon` and `authenticated` could execute it (flagged
+  twice by `supabase db advisors`).
+- **Fix:** a new migration
+  (`20261208141429_secure_rls_auto_enable_and_limit_recipe_updates.sql`)
+  records the function and the trigger, copied unchanged from the live
+  database, and removes execute permission from `public`, `anon` and
+  `authenticated`. The trigger still turns on RLS for new tables. Verified
+  against the live database, and the advisor no longer reports it.
+
+### Signed-in users could update every column of a recipe
+- **Finding:** the update permission on `recipes` covered all columns,
+  including `id`, `user_id` and `created_at`. The update policy already
+  stopped a recipe being moved to another user, but the other columns were
+  open.
+- **Fix:** the same migration lets signed-in users update only `title`,
+  `ingredients` and `instructions`, as was already done for inserts on
+  `chat_messages`. Verified against the live database: `title` can be
+  updated, `user_id` cannot. The edit-recipe test still passes.
+
+### The server Supabase client was not marked server-only
+- **Finding:** `lib/supabase/server.ts` had no `server-only` marker. It
+  already used a server-only import, so nothing leaked, but the marker gives
+  a clear build error if a Client Component ever imports it.
+- **Fix:** the file now starts with `import "server-only";`.
+
+### The confirmation link's type was not checked
+- **Finding:** `app/auth/confirm/route.ts` passed the `type` value from the
+  URL to Supabase without checking it.
+- **Fix:** only `signup` and `email` are accepted. Anything else goes to the
+  "link invalid" error page. A new test in `tests/auth-error-page.spec.ts`
+  covers this.
