@@ -35,6 +35,12 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  experimental: {
+    // Recipe import uploads a photo or PDF (at most 4 MB, see
+    // lib/import-limits.ts) through a server action. The extra 0.4 MB covers
+    // the form encoding and still stays under Vercel's 4.5 MB request limit.
+    serverActions: { bodySizeLimit: "4.4mb" },
+  },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
   },
