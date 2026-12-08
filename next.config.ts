@@ -40,6 +40,7 @@ const nextConfig: NextConfig = {
     // lib/import-limits.ts) through a server action. The extra 0.4 MB covers
     // the form encoding and still stays under Vercel's 4.5 MB request limit.
     serverActions: { bodySizeLimit: "4.4mb" },
+    agentUpgrade: "security",
   },
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
