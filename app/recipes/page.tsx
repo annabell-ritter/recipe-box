@@ -94,7 +94,7 @@ function RecipeListSkeleton() {
 export default function RecipesPage() {
   return (
     <div className="flex flex-col gap-8">
-      <div className="flex items-center justify-between gap-3 sm:gap-4">
+      <div className="flex items-start justify-between gap-3 sm:items-center sm:gap-4">
         <div className="group flex min-w-0 items-center gap-3">
           <HeadingIcon variant="recipes" />
           <div>
@@ -104,7 +104,10 @@ export default function RecipesPage() {
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 gap-2">
+        {/* Phone: stacked, "Import" on top and level with the heading (mt-1
+            centres the 36px button on the 44px heading row). Wider screens:
+            side by side. The same order everywhere, so the keyboard order matches. */}
+        <div className="mt-1 flex shrink-0 flex-col gap-2 sm:mt-0 sm:flex-row">
           <Button asChild variant="outline" className="px-3 sm:px-4">
             <Link href="/recipes/import">
               <FileUp aria-hidden="true" />
