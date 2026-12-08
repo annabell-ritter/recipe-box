@@ -41,7 +41,8 @@ A small web app where each signed-in user keeps their own private recipes (title
 
 ## Pages
 - Public: login/sign-up.
-- Protected: recipe list, recipe form (create/edit).
+- Protected: recipe list, recipe form (create/edit), recipe import (`/recipes/import`).
+- Recipe import: the user uploads a photo or PDF (German or English), the AI reads it server-side, and the result opens in the recipe form for review before saving. Uploaded files are never stored by the app (no Supabase Storage); they exist only in server memory for that one request and are sent to OpenRouter and the model provider to be read.
 - The home route redirects based on sign-in status: signed-out visitors go to login, signed-in users go to their recipe list.
 
 ## Workflow
