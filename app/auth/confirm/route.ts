@@ -26,6 +26,14 @@ function safeNext(value: string | null, requestUrl: string): string {
   }
 }
 
+// Only the link types this app's sign-up emails use are accepted; anything
+// else is treated as an invalid link instead of being passed to Supabase.
+const ALLOWED_OTP_TYPES = ["signup", "email"] as const satisfies readonly EmailOtpType[];
+
+function parseOtpType(value: string | null): EmailOtpType | null {
+  return ALLOWED_OTP_TYPES.find((allowed) => allowed === value) ?? null;
+}
+
 function errorRedirect(code: AuthErrorCode): never {
   redirect(`/auth/error?error=${code}`);
 }
@@ -36,7 +44,7 @@ export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const code = searchParams.get("code");
   const token_hash = searchParams.get("token_hash");
-  const type = searchParams.get("type") as EmailOtpType | null;
+  const type = parseOtpType(searchParams.get("type"));
   const next = safeNext(searchParams.get("next"), request.url);
 
   const supabase = await createClient();
@@ -49,7 +57,8 @@ export async function GET(request: NextRequest) {
     redirect(next);
   }
 
-  if (token_hash && type) {
+  if (token_hash) {
+    if (!type) errorRedirect("link_invalid");
     const { error } = await supabase.auth.verifyOtp({ type, token_hash });
     if (error) {
       errorRedirect("link_invalid");

@@ -24,3 +24,8 @@ test('confirm link without a code or token goes to the matching error message', 
     page.getByText('The confirmation link is missing or incomplete.'),
   ).toBeVisible();
 });
+
+test('confirm link with an unexpected type is rejected as invalid', async ({ page }) => {
+  await page.goto('/auth/confirm?token_hash=not-a-real-token&type=recovery');
+  await expect(page).toHaveURL(/\/auth\/error\?error=link_invalid$/);
+});
