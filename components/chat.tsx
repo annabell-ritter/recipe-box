@@ -13,9 +13,11 @@ type Message = { role: "user" | "assistant"; content: string };
 type ChatProps = {
   initialConversationId: string;
   initialMessages: Message[];
+  /** Which AI model answers, shown under the message box for transparency. */
+  modelLabel: string;
 };
 
-export function Chat({ initialConversationId, initialMessages }: ChatProps) {
+export function Chat({ initialConversationId, initialMessages, modelLabel }: ChatProps) {
   // Each send passes only the new question. The server loads the earlier
   // messages from Supabase itself (so the AI can follow up on them), saves
   // the question and reply, and the page loads them again after a reload.
@@ -183,6 +185,7 @@ export function Chat({ initialConversationId, initialMessages }: ChatProps) {
           }}
           maxLength={MESSAGE_MAX_LENGTH}
           placeholder="Type a message…"
+          aria-describedby="chat-model-info"
           className="min-h-10 flex-1 resize-none border-0 bg-transparent shadow-none focus-visible:border-0 focus-visible:ring-0"
         />
         <Button
@@ -195,6 +198,10 @@ export function Chat({ initialConversationId, initialMessages }: ChatProps) {
           <SendHorizontal aria-hidden="true" />
         </Button>
       </form>
+      <p id="chat-model-info" className="-mt-2 text-center text-xs text-muted-foreground">
+        Answers by {modelLabel} via OpenRouter, using your saved recipes where they fit. AI can
+        make mistakes, so check important details.
+      </p>
     </div>
   );
 }

@@ -20,6 +20,12 @@ import type { ImportFileType } from "@/lib/import-limits";
 /** The one place the model is chosen. Change this to switch models. */
 export const AI_MODEL = "openai/gpt-5-mini";
 
+/**
+ * The model's name as shown to users under the chat box. Update it together
+ * with AI_MODEL, so the chat never names a model it no longer uses.
+ */
+export const AI_MODEL_LABEL = "GPT-5 mini (OpenAI)";
+
 export type ChatMessage = {
   role: "user" | "assistant";
   content: string;

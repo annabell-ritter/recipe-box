@@ -64,6 +64,11 @@ test.describe('chat with fixed test replies', () => {
     const { box, sendButton, newButton, messages, aiMessages } = chat(page);
     await expect(messages).toHaveCount(0);
 
+    // The chat says which AI model answers, right under the message box.
+    await expect(box).toHaveAccessibleDescription(
+      /^Answers by .+ via OpenRouter, using your saved recipes where they fit\./,
+    );
+
     const first = 'What can I cook with leeks?';
     const followUp = 'Tell me more about that.';
     const firstReply = `Test reply 1 (received 1 message): ${first}`;
