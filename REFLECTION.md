@@ -229,3 +229,46 @@ were fixed and what was changed for each.
 - **Fix:** only `signup` and `email` are accepted. Anything else goes to the
   "link invalid" error page. A new test in `tests/auth-error-page.spec.ts`
   covers this.
+
+---
+
+# Reflection: security scan after the RAG chat
+
+Branch `feature/chat-rag` (PR #15), after a `/security-scan` on 2026-12-09
+that ran the Supabase, Next.js and Vercel scanners. This section lists the
+findings that were fixed and what was changed for each.
+
+### Signed-in users could insert every column of a recipe
+- **Finding:** the insert permission on `recipes` covered all columns, so a
+  direct API call could pick its own `id`, backdate `created_at` or store a
+  made-up `embedding` on the user's own recipes. Updates were already limited
+  to the text fields, but inserts were not.
+- **Fix:** a new migration
+  (`20261209193212_limit_recipe_insert_columns.sql`) lets signed-in users
+  insert only `title`, `ingredients` and `instructions`. The id, owner and
+  creation date come from the database, and the embedding is written by a
+  separate update. Verified against the live database: an insert that sets
+  `created_at` is rejected with "permission denied". The recipe and chat
+  tests still pass.
+
+### Deleting chat history reset the sending limit
+- **Finding:** the chat limits (20 questions per 10 minutes, 200 per day)
+  count the user's saved questions, but users could delete their own recent
+  messages through the API. Doing so reset the limits and allowed unlimited
+  paid AI calls. Other users' data was never reachable.
+- **Fix:** a new migration
+  (`20261209193738_delete_chat_messages_after_24_hours.sql`) allows deleting
+  chat messages only once they are older than 24 hours, so every question
+  inside the limit windows keeps counting. Users cannot backdate a message,
+  because inserts on `chat_messages` were already limited to
+  `conversation_id`, `role` and `content`. The app itself never deletes chat
+  messages, so users notice no change.
+  - The limit is skipped only in local test mode (dev server plus test
+    cookie), so the Playwright tests are not blocked. It always applies in
+    production.
+  - The test cleanup now removes the test user's messages older than about a
+    day, and it signs out only its own session, not the browser's.
+  - A new test step checks that deleting a fresh conversation through the API
+    removes nothing.
+  - The test exception in `CLAUDE.md` and the matching lint comment were
+    updated.
