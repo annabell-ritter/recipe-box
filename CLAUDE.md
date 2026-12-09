@@ -4,7 +4,8 @@ A small web app where each signed-in user keeps their own private recipes (title
 
 ## Tech stack
 - Next.js
-- Supabase (Auth and Postgres with Row Level Security)
+- Supabase (Auth and Postgres with Row Level Security; pgvector for the chat's recipe search)
+- OpenRouter (AI models, called server-side only)
 - Playwright
 - Vercel
 
@@ -17,9 +18,9 @@ A small web app where each signed-in user keeps their own private recipes (title
 ## Ground rules
 - Authentication comes first. No data feature is built before sign-up, log-in, and log-out work.
 - Authentication uses Supabase Auth (email and password) only. Do not build custom auth, store passwords, or handle sessions manually. The signed-in user's id from Supabase Auth is what RLS policies and the data handler rely on.
-- Email confirmation stays ON in Supabase Auth. Never turn it off or change any Supabase Auth settings. Automated tests must not sign up new users or read emails. They log in with a confirmed test user whose credentials come from E2E_TEST_EMAIL and E2E_TEST_PASSWORD in `.env.local` (git-ignored), never hardcoded in committed files or printed in output.
+- Email confirmation stays ON in Supabase Auth. Never turn it off or change any Supabase Auth settings. Automated tests must not sign up new users, read emails or make paid AI calls (`playwright.config.ts` sets the fake-AI cookie for every test, see `lib/ai-test-substitute.ts`). They log in with a confirmed test user whose credentials come from E2E_TEST_EMAIL and E2E_TEST_PASSWORD in `.env.local` (git-ignored), never hardcoded in committed files or printed in output.
 - A signed-out visitor must not reach any protected page or data, including via direct URLs.
-- All data access goes through one central data handler: `lib/recipes.ts` (server-only). Pages and components never call Supabase for recipe data directly. The handler checks the signed-in user on every operation. A lint rule rejects queries to the recipes table anywhere else.
+- All data access goes through one central data handler: `lib/recipes.ts` (server-only). Pages and components never call Supabase for recipe data directly. The handler checks the signed-in user on every operation. A lint rule rejects queries to the recipes table, and calls to its search function `match_recipes`, anywhere else.
 - Every table has Row Level Security enabled and at least one owner-scoped policy (based on the signed-in user's id).
 - All schema changes are migration files. Never change the schema only in the dashboard.
 - Use the Supabase CLI for all Supabase work (linking the project, creating and applying migrations). Never use the Supabase MCP server.
@@ -30,11 +31,15 @@ A small web app where each signed-in user keeps their own private recipes (title
 ## AI model calls
 - All model calls must happen server-side only. Never call the OpenRouter API from browser code.
 - OPENROUTER_API_KEY lives in `.env.local` and must never be exposed to the browser (no NEXT_PUBLIC_ prefix, no passing it to client components).
+- All model calls go through `lib/ai.ts` (server-only), where the models are chosen:
+  - `AI_MODEL` answers in the chat and reads recipe imports. `AI_MODEL_LABEL` is the name shown under the chat box: update it together with `AI_MODEL`.
+  - `EMBEDDING_MODEL` turns recipes and chat questions into embeddings for the recipe search. Changing it means every recipe must be embedded again (set `recipes.embedding` to null; the chat's backfill fills them in).
 
 ## Data
 - Two tables:
-  - `recipes` (`id`, `user_id`, `title`, `ingredients`, `instructions`, `created_at`).
+  - `recipes` (`id`, `user_id`, `title`, `ingredients`, `instructions`, `created_at`, `embedding`). `embedding` (pgvector, 1536 numbers) is written by `lib/recipes.ts` when a recipe is saved, and filled in for older recipes before each chat answer. Signed-in users may only insert the three text fields.
   - `chat_messages` (`id`, `user_id`, `conversation_id`, `role`, `content`, `created_at`) for saved chat history. A conversation is the set of rows sharing a `conversation_id`; there is no conversations table.
+- The chat finds matching recipes with the database function `match_recipes` (security invoker, so RLS applies; signed-in users only), called only from `lib/recipes.ts`.
 - Ingredients and instructions are plain text fields. Do not add extra tables (no ingredients, tags, collections, or conversations tables).
 - `chat_messages` is accessed only through its own central data handler, `lib/chats.ts` (server-only), with the same rules as `lib/recipes.ts`. A lint rule rejects queries to it anywhere else.
   - Chat messages can only be deleted once they are older than 24 hours (RLS policy), so users cannot reset the chat sending limits by deleting their history. The app itself never deletes chat messages.
@@ -42,7 +47,8 @@ A small web app where each signed-in user keeps their own private recipes (title
 
 ## Pages
 - Public: login/sign-up.
-- Protected: recipe list, recipe form (create/edit), recipe import (`/recipes/import`).
+- Protected: recipe list, recipe form (create/edit), recipe import (`/recipes/import`), chat (`/chat`).
+- Chat: an AI cooking assistant with saved conversations. It answers from the user's own recipes when they fit (RAG), copying saved ingredients and steps exactly, and otherwise from general cooking knowledge. A line under the message box says which model answers.
 - Recipe import: the user uploads a photo or PDF (German or English), the AI reads it server-side, and the result opens in the recipe form for review before saving. Uploaded files are never stored by the app (no Supabase Storage); they exist only in server memory for that one request and are sent to OpenRouter and the model provider to be read.
 - The home route redirects based on sign-in status: signed-out visitors go to login, signed-in users go to their recipe list.
 

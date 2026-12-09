@@ -28,29 +28,50 @@ The `/chat` page is an AI cooking assistant. Users ask questions about
 cooking, recipes or ingredients (for example what to cook with what they
 have, substitutions, or techniques) and can follow up on earlier answers.
 
-- Conversations are saved per user in the `chat_messages` table, so they are
-  still there after a reload; "New conversation" starts a fresh one.
-- The model is called through OpenRouter, on the server only
-  (`app/chat/actions.ts` → `lib/ai.ts`). The API key never reaches the
-  browser.
-- The AI receives the last 20 saved messages of the conversation plus the new
-  question. Sending is limited per user to keep costs under control.
+- **It knows the user's own recipes (RAG).** Before each answer, the server
+  searches the user's saved recipes by meaning and passes the closest matches
+  to the model. The search uses the new question together with the user's
+  previous two questions, so follow-ups like "and the steps?" still find the
+  recipe. Saved ingredients and steps are copied exactly; tips only appear in
+  a separate section. When no recipe fits, the chat answers from general
+  cooking knowledge.
+- **Models, all through OpenRouter on the server only** (`app/chat/actions.ts`
+  → `lib/ai.ts`; the API key never reaches the browser):
+  - GPT-5 mini (OpenAI) writes the answers (`AI_MODEL`).
+  - `openai/text-embedding-3-small` turns recipes and questions into
+    embeddings for the search (`EMBEDDING_MODEL`).
+  - A line under the message box tells users which model answers and that
+    their saved recipes are used.
+- **Conversations are saved per user** in the `chat_messages` table, so they
+  are still there after a reload; "New conversation" starts a fresh one. The
+  AI receives the last 20 saved messages of the conversation plus the new
+  question.
+- **Sending is limited per user** to 20 questions per 10 minutes and 200 per
+  day, to keep costs under control. Messages can only be deleted once they
+  are older than 24 hours, so the limits cannot be reset by deleting history.
+  The OpenRouter spending limit on the API key is the hard cap on cost.
 
 ## Recipe import
 
 The `/recipes/import` page reads a recipe from a photo or PDF (German or
-English) with the same AI, on the server only (`app/recipes/actions.ts` →
-`lib/ai.ts`). The result opens in the normal recipe form, so the user checks
-and corrects it before saving. The file is never stored by the app or in
-Supabase; it is only sent to OpenRouter and the model provider to be read.
-Photos are shrunk in the browser first; uploads are limited to 4 MB. A soft
-limit of about 10 imports per user per hour is counted in server memory, so
-it resets when a server instance restarts.
+English) with the same AI model as the chat (`AI_MODEL`), on the server only
+(`app/recipes/actions.ts` → `lib/ai.ts`). The result opens in the normal
+recipe form, so the user checks and corrects it before saving. The file is
+never stored by the app or in Supabase; it is only sent to OpenRouter and the
+model provider to be read. Photos are shrunk in the browser first; uploads
+are limited to 4 MB. A soft limit of about 10 imports per user per hour is
+counted in server memory, so it resets when a server instance restarts.
 
 ## Where things are
 
 - `lib/recipes.ts` and `lib/chats.ts`: the only places that query the
   `recipes` and `chat_messages` tables (server-only; a lint rule enforces it).
+  `lib/recipes.ts` also stores the recipe embeddings and runs the recipe
+  search (`match_recipes`).
+- `lib/ai.ts`: all AI model calls (chat answers, recipe import, embeddings)
+  and the model names (server-only).
+- `lib/ai-test-substitute.ts`: the fake AI answers and embeddings the tests
+  use, so no test makes a paid call (local dev server only).
 - `lib/auth.ts` and `proxy.ts`: server-side sign-in checks and redirects.
 - `supabase/migrations/`: database schema and RLS policies.
 - `tests/`: Playwright end-to-end tests.
