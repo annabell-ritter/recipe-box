@@ -8,7 +8,7 @@ import {
   uniqueTitle,
 } from './helpers';
 import {
-  deleteTestConversations,
+  deleteExpiredTestMessages,
   newTestConversationId,
   useFixedAiReplies,
 } from './chat-helpers';
@@ -21,12 +21,10 @@ import {
 // The chat searches the new question together with the user's previous two.
 
 test.describe('chat answers from the user\'s own recipes', () => {
-  let conversationIds: string[] = [];
   let recipeTitles: string[] = [];
 
   test.beforeEach(async ({ page, context }) => {
     test.skip(!hasTestUser, missingTestUserMessage);
-    conversationIds = [];
     recipeTitles = [];
     await useFixedAiReplies(context);
     await logIn(page);
@@ -34,10 +32,10 @@ test.describe('chat answers from the user\'s own recipes', () => {
 
   test.afterEach(async ({ page }) => {
     if (!hasTestUser) return;
-    // Recipes first: deleteTestConversations signs the test user out of all
-    // sessions, including this browser's, so the page cannot be used after it.
     await deleteRecipesViaUi(page, recipeTitles);
-    await deleteTestConversations(conversationIds);
+    // Chat messages can only be deleted after 24 hours: this removes earlier
+    // runs' messages; this run's go in a run at least a day later.
+    await deleteExpiredTestMessages();
   });
 
   test('a matching recipe is passed to the chat, also for a follow-up without recipe words', async ({ page }) => {
@@ -50,7 +48,6 @@ test.describe('chat answers from the user\'s own recipes', () => {
     });
 
     const conversationId = newTestConversationId();
-    conversationIds.push(conversationId);
     await page.goto(`/chat?c=${conversationId}`);
 
     const log = page.getByRole('log', { name: 'Conversation' });

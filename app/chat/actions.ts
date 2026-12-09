@@ -2,6 +2,7 @@
 
 import { getOptionalUser } from "@/lib/auth";
 import { generateChatReply, type ChatMessage } from "@/lib/ai";
+import { isTestSubstituteOn } from "@/lib/ai-test-substitute";
 import { HISTORY_LIMIT, MESSAGE_MAX_LENGTH } from "@/lib/chat-limits";
 import {
   getQuestionTimesSince,
@@ -150,8 +151,20 @@ function parseQuestion(input: unknown): string | null {
   return text;
 }
 
-/** Returns a message for the user if they are over a sending limit. */
+/**
+ * Returns a message for the user if they are over a sending limit.
+ *
+ * The limits count saved questions, which users cannot delete for 24 hours
+ * (see the chat_messages delete policy), so they cannot be reset by deleting
+ * history.
+ */
 async function checkSendingLimit(): Promise<string | null> {
+  // Playwright tests on the local dev server send many questions, and their
+  // messages can only be cleaned up after a day, so the limits would soon
+  // block them. Test mode never runs in production (see
+  // lib/ai-test-substitute.ts), so the live app always checks the limits.
+  if (await isTestSubstituteOn()) return null;
+
   const now = Date.now();
   const times = await getQuestionTimesSince(new Date(now - DAY_MS), DAILY_LIMIT);
 
