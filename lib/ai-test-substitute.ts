@@ -2,6 +2,10 @@ import "server-only";
 import { cookies } from "next/headers";
 import type { ChatMessage, ExtractedRecipe } from "@/lib/ai";
 
+// Same as EMBEDDING_DIMENSIONS in lib/ai.ts (a value import from there would
+// be circular) and the vector(1536) column in the recipes table.
+const EMBEDDING_DIMENSIONS = 1536;
+
 /**
  * Test-only stand-in for the OpenRouter call, so Playwright tests make no
  * live model calls and spend no credits.
@@ -26,13 +30,34 @@ export async function isTestSubstituteOn(): Promise<boolean> {
 /**
  * A fixed, predictable reply. It says how many messages the model would have
  * received, so a test can confirm the saved history (the AI's memory) was
- * loaded and passed along with the new question.
+ * loaded and passed along with the new question. If the instructions held
+ * recipes from the user's collection, their titles are listed at the end, so
+ * a test can confirm the recipe search (RAG) found them.
  */
-export function testSubstituteReply(messages: ChatMessage[]): string {
+export function testSubstituteReply(messages: ChatMessage[], instructions = ""): string {
   const questionNumber = messages.filter((m) => m.role === "user").length;
   const last = messages[messages.length - 1]?.content ?? "";
   const count = `${messages.length} message${messages.length === 1 ? "" : "s"}`;
-  return `Test reply ${questionNumber} (received ${count}): ${last}`;
+  const titles = [...instructions.matchAll(/<recipe title="([^"]*)">/g)].map((m) => m[1]);
+  const context = titles.length > 0 ? ` [recipes: ${titles.join("; ")}]` : "";
+  return `Test reply ${questionNumber} (received ${count}): ${last}${context}`;
+}
+
+/**
+ * A made-up embedding that still behaves like one: every word of 4+ letters
+ * adds to one of the slots, so two texts sharing an unusual word come out
+ * similar and unrelated texts do not. Slot 0 gets a small fixed value so the
+ * vector is never all zeros (cosine distance is undefined for zero vectors).
+ */
+export function testSubstituteEmbedding(text: string): number[] {
+  const vector = new Array<number>(EMBEDDING_DIMENSIONS).fill(0);
+  vector[0] = 0.01;
+  for (const word of text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []) {
+    let hash = 0;
+    for (const char of word) hash = (hash * 31 + char.codePointAt(0)!) >>> 0;
+    vector[1 + (hash % (EMBEDDING_DIMENSIONS - 1))] += 1;
+  }
+  return vector;
 }
 
 /** A fixed recipe the import page shows instead of reading the uploaded file. */

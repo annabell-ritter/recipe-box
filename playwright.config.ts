@@ -30,6 +30,25 @@ export default defineConfig({
     baseURL: BASE_URL,
     /* Collect trace when retrying the failed test. See https://playwright.dev/docs/trace-viewer */
     trace: 'on-first-retry',
+    /* Every test gets the server's fixed AI answers (lib/ai-test-substitute.ts),
+       so no test makes a live, paid OpenRouter call. This matters beyond the
+       chat: saving a recipe also requests an embedding. The cookie name must
+       match TEST_SUBSTITUTE_COOKIE; the server honours it only on `npm run dev`. */
+    storageState: {
+      cookies: [
+        {
+          name: 'e2e-fake-ai',
+          value: '1',
+          domain: 'localhost',
+          path: '/',
+          expires: -1,
+          httpOnly: false,
+          secure: false,
+          sameSite: 'Lax',
+        },
+      ],
+      origins: [],
+    },
   },
   projects: [
     {

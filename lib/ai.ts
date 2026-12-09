@@ -1,7 +1,9 @@
 import "server-only";
 import { fromChatMessages, OpenRouter } from "@openrouter/agent";
+import { OpenRouter as OpenRouterSdk } from "@openrouter/sdk";
 import {
   isTestSubstituteOn,
+  testSubstituteEmbedding,
   testSubstituteExtraction,
   testSubstituteReply,
 } from "@/lib/ai-test-substitute";
@@ -29,16 +31,26 @@ export type ChatMessage = {
 type ModelInput = Parameters<OpenRouter["callModel"]>[0]["input"];
 
 let client: OpenRouter | null = null;
+let sdkClient: OpenRouterSdk | null = null;
+
+function getApiKey(): string {
+  const apiKey = process.env.OPENROUTER_API_KEY;
+  if (!apiKey) {
+    throw new Error("OPENROUTER_API_KEY is not set");
+  }
+  return apiKey;
+}
 
 function getClient(): OpenRouter {
-  if (!client) {
-    const apiKey = process.env.OPENROUTER_API_KEY;
-    if (!apiKey) {
-      throw new Error("OPENROUTER_API_KEY is not set");
-    }
-    client = new OpenRouter({ apiKey });
-  }
+  if (!client) client = new OpenRouter({ apiKey: getApiKey() });
   return client;
+}
+
+// The agent client above has no embeddings call, so embeddings use the
+// plain SDK client with the same key.
+function getSdkClient(): OpenRouterSdk {
+  if (!sdkClient) sdkClient = new OpenRouterSdk({ apiKey: getApiKey() });
+  return sdkClient;
 }
 
 /** Send a prompt to the configured model and return the text reply. */
@@ -66,7 +78,7 @@ export async function generateChatReply(
 ): Promise<string> {
   // Playwright tests on the local dev server get a fixed reply instead of a
   // live (paid) call. See lib/ai-test-substitute.ts for when this applies.
-  if (await isTestSubstituteOn()) return testSubstituteReply(messages);
+  if (await isTestSubstituteOn()) return testSubstituteReply(messages, options.instructions);
 
   const result = getClient().callModel({
     model: AI_MODEL,
@@ -77,6 +89,68 @@ export async function generateChatReply(
     maxOutputTokens: options.maxOutputTokens,
   });
   return result.getText();
+}
+
+// ---------------------------------------------------------------------------
+// Embeddings: recipe search by meaning for the chat (RAG)
+// ---------------------------------------------------------------------------
+
+/**
+ * The model that turns text into embeddings. Saved recipe embeddings only
+ * match questions embedded with the same model: changing this means every
+ * recipe must be embedded again (set recipes.embedding to null; the backfill
+ * in lib/recipes.ts then fills them in).
+ */
+export const EMBEDDING_MODEL = "openai/text-embedding-3-small";
+
+/** Must match the vector(1536) column in the recipes table. */
+export const EMBEDDING_DIMENSIONS = 1536;
+
+/**
+ * Turns texts into embeddings (one list of EMBEDDING_DIMENSIONS numbers per
+ * text, in the same order) with a single request.
+ */
+export async function embedTexts(texts: string[]): Promise<number[][]> {
+  if (texts.length === 0) return [];
+  // Playwright tests on the local dev server get made-up embeddings instead
+  // of a live (paid) call. See lib/ai-test-substitute.ts.
+  if (await isTestSubstituteOn()) return texts.map(testSubstituteEmbedding);
+
+  const response = await getSdkClient().embeddings.generate({
+    requestBody: { model: EMBEDDING_MODEL, input: texts, encodingFormat: "float" },
+  });
+  const data = typeof response === "object" ? response.data : undefined;
+  if (!Array.isArray(data) || data.length !== texts.length) {
+    throw new Error("Embedding answer has an unexpected shape");
+  }
+
+  // Put each embedding back in the position of the text it belongs to.
+  const result = new Array<number[]>(texts.length);
+  data.forEach((item, position) => {
+    const embedding = item.embedding;
+    const index = item.index ?? position;
+    if (
+      !Number.isInteger(index) ||
+      index < 0 ||
+      index >= texts.length ||
+      !Array.isArray(embedding) ||
+      embedding.length !== EMBEDDING_DIMENSIONS ||
+      !embedding.every((n) => typeof n === "number" && Number.isFinite(n))
+    ) {
+      throw new Error("Embedding answer has an unexpected shape");
+    }
+    result[index] = embedding;
+  });
+  if (result.some((embedding) => embedding === undefined)) {
+    throw new Error("Embedding answer has an unexpected shape");
+  }
+  return result;
+}
+
+/** Turns one text into an embedding. */
+export async function embedText(text: string): Promise<number[]> {
+  const [embedding] = await embedTexts([text]);
+  return embedding;
 }
 
 // ---------------------------------------------------------------------------
