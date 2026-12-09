@@ -23,6 +23,7 @@ export type Database = {
           role: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           conversation_id: string
@@ -44,14 +45,17 @@ export type Database = {
       recipes: {
         Row: {
           created_at: string
+          embedding: string | null
           id: string
           ingredients: string
           instructions: string
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
+          embedding?: string | null
           id?: string
           ingredients?: string
           instructions?: string
@@ -60,6 +64,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          embedding?: string | null
           id?: string
           ingredients?: string
           instructions?: string
@@ -73,7 +78,20 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      match_recipes: {
+        Args: {
+          match_count: number
+          min_similarity: number
+          query_embedding: string
+        }
+        Returns: {
+          id: string
+          ingredients: string
+          instructions: string
+          similarity: number
+          title: string
+        }[]
+      }
     }
     Enums: {
       [_ in never]: never

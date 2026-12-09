@@ -9,9 +9,11 @@ const compat = new FlatCompat({
   baseDirectory: __dirname,
 });
 
+// Covers the recipes table and its search function (match_recipes).
 const RECIPES_QUERY = {
   selector:
-    "CallExpression[callee.property.name='from'][arguments.0.value='recipes']",
+    "CallExpression[callee.property.name='from'][arguments.0.value='recipes'], " +
+    "CallExpression[callee.property.name='rpc'][arguments.0.value='match_recipes']",
   message:
     "Query the recipes table only in lib/recipes.ts. Use its functions instead.",
 };
@@ -60,8 +62,9 @@ const eslintConfig = [
   },
   {
     // Approved exception (see CLAUDE.md, Data section): the Playwright
-    // cleanup deletes its own test conversations directly and checks they
-    // are gone, signed in as the test user (RLS still applies). It cannot
+    // cleanup deletes the test user's messages older than 24 hours and checks
+    // they are gone, and checks that recent messages cannot be deleted,
+    // signed in as the test user (RLS still applies). It cannot
     // use lib/chats.ts because that only runs inside the Next.js server.
     // Test code only; nothing in it ships with the app.
     files: ["tests/chat-helpers.ts"],

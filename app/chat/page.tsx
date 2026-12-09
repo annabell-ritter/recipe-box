@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Chat } from "@/components/chat";
 import { HeadingIcon } from "@/components/heading-icon";
+import { AI_MODEL_LABEL } from "@/lib/ai";
 import { getConversation } from "@/lib/chats";
 import { NotSignedInError } from "@/lib/recipes";
 
@@ -28,6 +29,8 @@ async function SavedChat({ searchParams }: ChatPageProps) {
       key={conversation.conversationId}
       initialConversationId={conversation.conversationId}
       initialMessages={conversation.messages}
+      // Only the display name reaches the browser, never the API key.
+      modelLabel={AI_MODEL_LABEL}
     />
   );
 }

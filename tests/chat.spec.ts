@@ -1,14 +1,16 @@
 import { test, expect, type Page } from '@playwright/test';
 import { hasTestUser, logIn, missingTestUserMessage } from './helpers';
 import {
-  deleteTestConversations,
+  deleteExpiredTestMessages,
   newTestConversationId,
+  tryDeletingRecentConversations,
   useFixedAiReplies,
 } from './chat-helpers';
 
 // The chat tests never call OpenRouter: the server answers with fixed test
 // replies (see lib/ai-test-substitute.ts). Each test uses its own new
-// conversations and deletes only those afterwards.
+// conversations. Chat messages can only be deleted after 24 hours, so the
+// cleanup removes the test user's messages from earlier runs.
 
 function chat(page: Page) {
   const log = page.getByRole('log', { name: 'Conversation' });
@@ -42,27 +44,31 @@ test('signed-out visitors are sent from /chat to the login page', async ({ page 
 });
 
 test.describe('chat with fixed test replies', () => {
-  let testConversations: string[] = [];
 
   test.beforeEach(async ({ page, context }) => {
     test.skip(!hasTestUser, missingTestUserMessage);
-    testConversations = [];
     await useFixedAiReplies(context);
     await logIn(page);
   });
 
   test.afterEach(async () => {
     if (!hasTestUser) return;
-    const removed = await deleteTestConversations(testConversations);
-    test.info().annotations.push({ type: 'cleanup', description: `removed ${removed} test messages` });
+    // Messages can only be deleted after 24 hours, so this removes earlier
+    // runs' messages; this run's are removed by a run at least a day later.
+    const removed = await deleteExpiredTestMessages();
+    test.info().annotations.push({ type: 'cleanup', description: `removed ${removed} old test messages` });
   });
 
   test('send, follow up, reload, and start a new conversation', async ({ page }) => {
     const conversationId = newTestConversationId();
-    testConversations.push(conversationId);
     await page.goto(`/chat?c=${conversationId}`);
     const { box, sendButton, newButton, messages, aiMessages } = chat(page);
     await expect(messages).toHaveCount(0);
+
+    // The chat says which AI model answers, right under the message box.
+    await expect(box).toHaveAccessibleDescription(
+      /^Answers by .+ via OpenRouter, using your saved recipes where they fit\./,
+    );
 
     const first = 'What can I cook with leeks?';
     const followUp = 'Tell me more about that.';
@@ -108,12 +114,18 @@ test.describe('chat with fixed test replies', () => {
       const newId = conversationIdFromUrl(page);
       expect(newId).toBeTruthy();
       expect(newId).not.toBe(conversationId);
-      testConversations.push(newId!);
 
       // It stays empty after a reload.
       await page.reload();
       await expect(chat(page).log).toBeVisible();
       await expect(messages).toHaveCount(0);
+    });
+
+    await test.step('recent messages cannot be deleted to reset the sending limit', async () => {
+      // A user calling the API directly cannot delete messages from the last
+      // 24 hours, so every question in the limit windows keeps counting.
+      const result = await tryDeletingRecentConversations([conversationId]);
+      expect(result).toEqual({ deleted: 0, remaining: 4 });
     });
   });
 });
