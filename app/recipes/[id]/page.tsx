@@ -4,14 +4,24 @@ import { notFound, redirect } from "next/navigation";
 import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { CloseRecipeButton } from "@/components/close-recipe-button";
+import { FavouriteButton } from "@/components/favourite-button";
 import { RecipePhotoGallery } from "@/components/recipe-photo-gallery";
 import { getRecipe, NotSignedInError } from "@/lib/recipes";
 
 // Read-only view of one recipe.
 // Protected by app/recipes/layout.tsx (server-side user check) and the proxy.
 // All text is rendered as plain text through JSX, never as HTML.
-async function RecipeView({ params }: { params: Promise<{ id: string }> }) {
+type PageProps = {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string | string[] }>;
+};
+
+async function RecipeView({ params, searchParams }: PageProps) {
   const { id } = await params;
+  // Only known values are used, so the link can't send anyone elsewhere.
+  const { from } = await searchParams;
+  const fromFavourites = from === "favourites";
+  const closeHref = fromFavourites ? "/favourites" : "/recipes";
 
   let recipe;
   try {
@@ -29,17 +39,21 @@ async function RecipeView({ params }: { params: Promise<{ id: string }> }) {
       <header className="flex items-start justify-between gap-4">
         <h1 className="min-w-0 text-2xl leading-tight break-words sm:text-3xl">{recipe.title}</h1>
         <div className="-mr-2 -mt-1 flex shrink-0 gap-1">
-          <Button
-            asChild
-            variant="ghost"
-            size="icon"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <Link href={`/recipes/${recipe.id}/edit`} aria-label={`Edit ${recipe.title}`}>
-              <Pencil aria-hidden="true" />
-            </Link>
-          </Button>
-          <CloseRecipeButton />
+          <FavouriteButton id={recipe.id} title={recipe.title} isFavourite={recipe.isFavourite} />
+          {/* Opened from Favourites: reading only, no edit. */}
+          {!fromFavourites && (
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <Link href={`/recipes/${recipe.id}/edit`} aria-label={`Edit ${recipe.title}`}>
+                <Pencil aria-hidden="true" />
+              </Link>
+            </Button>
+          )}
+          <CloseRecipeButton href={closeHref} />
         </div>
       </header>
 
@@ -75,11 +89,11 @@ function RecipeViewSkeleton() {
   );
 }
 
-export default function RecipePage({ params }: { params: Promise<{ id: string }> }) {
+export default function RecipePage({ params, searchParams }: PageProps) {
   return (
     <div className="mx-auto w-full max-w-3xl">
       <Suspense fallback={<RecipeViewSkeleton />}>
-        <RecipeView params={params} />
+        <RecipeView params={params} searchParams={searchParams} />
       </Suspense>
     </div>
   );

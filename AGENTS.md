@@ -61,6 +61,19 @@ photos are shown right away. It loads the recipe with `getRecipe()` from
 `lib/recipes.ts`, so a missing or someone else's recipe shows the same
 "Recipe not found" page.
 
+## Favourites
+
+A heart on each recipe card (before the pencil) and in the reading view marks
+a recipe as a favourite. It fills at once and falls back if saving fails.
+The `/favourites` page (heart in the main nav, after Chat) lists only those
+recipes, newest first. It is for reading only: its cards show just the
+heart (no edit or delete), and a recipe opened from there shows the heart and
+the X but no pen. Unhearting removes a recipe from Favourites, never from the
+recipe list. A recipe opened from Favourites closes back to Favourites
+(`?from=favourites`; only that value is accepted). The flag is the `recipes.is_favourite` column, set
+through `setRecipeFavourite()` in `lib/recipes.ts`; it does not change the
+recipe's embedding.
+
 ## Recipe import
 
 The `/recipes/import` page reads a recipe from a photo or PDF (German or
@@ -108,7 +121,10 @@ from the import: import files are still never stored.
   import and photo upload use it. `getOptionalUser()` and `requireUser()`
   only check the token locally.
 - `supabase/migrations/`: database schema and RLS policies.
-- `tests/`: Playwright end-to-end tests.
+- `tests/`: Playwright end-to-end tests. Controls that update the screen
+  before the server has saved (such as the favourite heart) need the test to
+  wait for the server action's response before loading another page; see
+  `toggleHeart()` in `tests/recipe-favourites.spec.ts`.
 
 See `README.md` for setup and how the app works, and `CLAUDE.md` for the
 project rules (auth, data access, security and workflow).

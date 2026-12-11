@@ -38,7 +38,7 @@ A small web app where each signed-in user keeps their own private recipes (title
 
 ## Data
 - Two tables:
-  - `recipes` (`id`, `user_id`, `title`, `ingredients`, `instructions`, `created_at`, `embedding`, `photo_paths`). `embedding` (pgvector, 1536 numbers) is written by `lib/recipes.ts` when a recipe is saved, and filled in for older recipes before each chat answer. Signed-in users may only insert the three text fields.
+  - `recipes` (`id`, `user_id`, `title`, `ingredients`, `instructions`, `created_at`, `embedding`, `photo_paths`, `is_favourite`). `embedding` (pgvector, 1536 numbers) is written by `lib/recipes.ts` when a recipe is saved, and filled in for older recipes before each chat answer. Signed-in users may only insert the three text fields. `is_favourite` (boolean, default false) marks the user's favourite recipes.
   - `chat_messages` (`id`, `user_id`, `conversation_id`, `role`, `content`, `created_at`) for saved chat history. A conversation is the set of rows sharing a `conversation_id`; there is no conversations table.
 - Recipe photos (at most 5 per recipe, listed in `recipes.photo_paths`, text[]) are stored in the private Storage bucket `recipe-photos` at `{user_id}/{recipe_id}/{id}.jpg`, used only from `lib/recipes.ts` (lint rule). Every photo is re-encoded on the server (`lib/photo-processing.ts`) so no metadata is stored. The database only accepts photo paths in the recipe's own folder (`{user_id}/{recipe_id}/{uuid}.jpg`); keep that check.
 - Photos are only visible to their owner. Do not share photos with other users or make them public without first moving uploads to a server-only path, so a direct Storage API call cannot store a photo with metadata. Ask first, because that may require a Supabase secret key.
@@ -50,7 +50,7 @@ A small web app where each signed-in user keeps their own private recipes (title
 
 ## Pages
 - Public: login/sign-up.
-- Protected: recipe list, recipe reading view (`/recipes/[id]`, read-only, opened by clicking a recipe in the list), recipe form (create/edit), recipe import (`/recipes/import`), chat (`/chat`).
+- Protected: recipe list, recipe reading view (`/recipes/[id]`, read-only, opened by clicking a recipe in the list), recipe form (create/edit), recipe import (`/recipes/import`), chat (`/chat`), favourites (`/favourites`, the recipes marked with the heart).
 - Chat: an AI cooking assistant with saved conversations. It answers from the user's own recipes when they fit (RAG), copying saved ingredients and steps exactly, and otherwise from general cooking knowledge. A line under the message box says which model answers.
 - Recipe import: the user uploads a photo or PDF (German or English), the AI reads it server-side, and the result opens in the recipe form for review before saving. Uploaded files are never stored by the app (import files are never put in Supabase Storage; only recipe photos use it); they exist only in server memory for that one request and are sent to OpenRouter and the model provider to be read. Photos are re-encoded on the server (`lib/photo-processing.ts`) before they are sent to the model, so no photo metadata (such as the GPS location) leaves the app. PDFs are sent as uploaded.
 - The home route redirects based on sign-in status: signed-out visitors go to login, signed-in users go to their recipe list.
@@ -58,6 +58,7 @@ A small web app where each signed-in user keeps their own private recipes (title
 ## Workflow
 - One feature branch per build step, merged into `main` before the next one starts. Never merge a branch without being asked.
 - Add a Playwright happy-path test after each feature.
+- When a test clicks a control that updates the screen before the server action finishes (optimistic UI, like the favourite heart), it must wait for the server action's response before navigating, or the save can be lost (see `toggleHeart()` in `tests/recipe-favourites.spec.ts`).
 - Deploy to Vercel after the first working feature, then check the deployed app in an incognito window as a brand-new, signed-out visitor.
 - Finish with a full `/security-scan`, fix critical and high findings, then rescan in a fresh Claude Code session.
 - Commit messages must be descriptive. Never "updates" or "fix stuff".

@@ -6,17 +6,20 @@ import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-/** Closes the reading view: back to the recipe list. Escape does the same. */
-export function CloseRecipeButton() {
+/**
+ * Closes the reading view: back to the recipe list, or to the list the
+ * recipe was opened from. Escape does the same.
+ */
+export function CloseRecipeButton({ href = "/recipes" }: { href?: string }) {
   const router = useRouter();
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.defaultPrevented) router.push("/recipes");
+      if (event.key === "Escape" && !event.defaultPrevented) router.push(href);
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [router]);
+  }, [router, href]);
 
   return (
     <Button
@@ -25,7 +28,7 @@ export function CloseRecipeButton() {
       size="icon"
       className="text-muted-foreground hover:text-foreground"
     >
-      <Link href="/recipes" aria-label="Close recipe" title="Close (Esc)">
+      <Link href={href} aria-label="Close recipe" title="Close (Esc)">
         <X aria-hidden="true" />
       </Link>
     </Button>
