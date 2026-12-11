@@ -92,7 +92,8 @@ export async function updateRecipeAction(
 
   revalidatePath("/recipes");
   revalidatePath(`/recipes/${id}`);
-  redirect("/recipes");
+  // Back to the reading view of the saved recipe, with any new photos.
+  redirect(`/recipes/${id}`);
 }
 
 export async function deleteRecipeAction(id: string): Promise<void> {

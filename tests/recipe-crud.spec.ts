@@ -60,7 +60,13 @@ test('edit: change a recipe and see the change in the list', async ({ page }) =>
   await page.getByLabel('Ingredients').fill('2 apples');
   await page.getByRole('button', { name: 'Save changes' }).click();
 
-  await expect(page).toHaveURL(/\/recipes$/);
+  // Saving opens the reading view of the recipe.
+  await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+  const view = page.getByRole('article');
+  await expect(view.getByRole('heading', { level: 1, name: newTitle })).toBeVisible();
+  await expect(view.getByText('2 apples')).toBeVisible();
+
+  await page.goto('/recipes');
   const item = recipeItem(page, newTitle);
   await expect(item).toBeVisible();
   await expect(item.getByText('2 apples')).toBeVisible();

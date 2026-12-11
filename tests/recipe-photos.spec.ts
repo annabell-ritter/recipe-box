@@ -50,6 +50,19 @@ async function uploadPhoto(page: Page) {
 
 const photoList = (page: Page) => page.getByRole('list', { name: 'Recipe photos' });
 
+test('add a photo, save changes and see it in the reading view', async ({ page }) => {
+  await openEditPageOfNewRecipe(page, 'photo-save');
+
+  await uploadPhoto(page);
+  await expect(page.getByRole('img', { name: 'Recipe photo 1' })).toBeVisible();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+
+  await expect(page).toHaveURL(/\/recipes\/[0-9a-f-]{36}$/);
+  const view = page.getByRole('article');
+  await expect(view.getByRole('list', { name: 'Photos' })).toBeVisible();
+  await expect(view.getByRole('img', { name: 'Photo 1' })).toBeVisible();
+});
+
 test('the new recipe form says to save first before adding photos', async ({ page }) => {
   await page.goto('/recipes/new');
   await expect(page.getByText('Save the recipe first to add photos.')).toBeVisible();

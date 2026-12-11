@@ -56,7 +56,8 @@ have, substitutions, or techniques) and can follow up on earlier answers.
 Clicking a recipe card in the list opens `/recipes/[id]`, a read-only view
 with the title, photos, ingredients and instructions (line breaks kept). The
 X button or the Escape key closes it and returns to the list; the pencil
-opens the edit page. It loads the recipe with `getRecipe()` from
+opens the edit page. Saving changes on the edit page also lands here, so new
+photos are shown right away. It loads the recipe with `getRecipe()` from
 `lib/recipes.ts`, so a missing or someone else's recipe shows the same
 "Recipe not found" page.
 
