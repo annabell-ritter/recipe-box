@@ -24,8 +24,8 @@ export const TITLE_MAX_LENGTH = 200;
 export const TEXT_MAX_LENGTH = 10_000;
 export const PREVIEW_MAX_LENGTH = 100;
 
-const SUMMARY_COLUMNS = "id, title, ingredients, created_at";
-const DETAIL_COLUMNS = "id, title, ingredients, instructions, created_at";
+const SUMMARY_COLUMNS = "id, title, ingredients, created_at, is_favourite";
+const DETAIL_COLUMNS = "id, title, ingredients, instructions, created_at, is_favourite";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,6 +36,7 @@ export type RecipeSummary = {
   /** Ingredients on one line, cut to about 100 characters with "...". */
   ingredientsPreview: string;
   createdAt: string;
+  isFavourite: boolean;
 };
 
 export type Recipe = {
@@ -44,6 +45,7 @@ export type Recipe = {
   ingredients: string;
   instructions: string;
   createdAt: string;
+  isFavourite: boolean;
 };
 
 /** A stored recipe photo: its id and a short-lived signed URL to show it. */
@@ -115,10 +117,13 @@ export class NotSignedInError extends Error {
 
 type DetailRow = Pick<
   Tables<"recipes">,
-  "id" | "title" | "ingredients" | "instructions" | "created_at"
+  "id" | "title" | "ingredients" | "instructions" | "created_at" | "is_favourite"
 >;
 
-type SummaryRow = Pick<DetailRow, "id" | "title" | "ingredients" | "created_at">;
+type SummaryRow = Pick<
+  DetailRow,
+  "id" | "title" | "ingredients" | "created_at" | "is_favourite"
+>;
 
 /** Server-side client plus the verified signed-in user's id. */
 async function requireSignedIn() {
@@ -149,6 +154,7 @@ function toSummary(row: SummaryRow): RecipeSummary {
     title: row.title,
     ingredientsPreview: previewOf(row.ingredients),
     createdAt: row.created_at,
+    isFavourite: row.is_favourite,
   };
 }
 
@@ -159,6 +165,7 @@ function toRecipe(row: DetailRow): Recipe {
     ingredients: row.ingredients,
     instructions: row.instructions,
     createdAt: row.created_at,
+    isFavourite: row.is_favourite,
   };
 }
 
@@ -352,14 +359,16 @@ async function signedPhotos(supabase: ServerClient, paths: string[]): Promise<Re
 // Public API
 // ---------------------------------------------------------------------------
 
-/** The signed-in user's recipes, newest first. */
-export async function listRecipes(): Promise<RecipeSummary[]> {
+/** The signed-in user's recipes (or only their favourites), newest first. */
+export async function listRecipes(
+  options: { favouritesOnly?: boolean } = {},
+): Promise<RecipeSummary[]> {
   const { supabase, userId } = await requireSignedIn();
 
-  const { data, error } = await supabase
-    .from("recipes")
-    .select(SUMMARY_COLUMNS)
-    .eq("user_id", userId)
+  let query = supabase.from("recipes").select(SUMMARY_COLUMNS).eq("user_id", userId);
+  if (options.favouritesOnly) query = query.eq("is_favourite", true);
+
+  const { data, error } = await query
     .order("created_at", { ascending: false })
     .order("id", { ascending: false });
 
@@ -463,6 +472,26 @@ export async function deleteRecipe(id: string): Promise<boolean> {
     await removePhotoFiles(supabase, [...paths]);
   }
   return deleted;
+}
+
+/**
+ * Marks one of the signed-in user's recipes as a favourite, or unmarks it.
+ * Only the flag changes (the embedding stays as it is). Returns false if the
+ * recipe wasn't found or the value isn't a boolean.
+ */
+export async function setRecipeFavourite(id: string, favourite: unknown): Promise<boolean> {
+  const { supabase, userId } = await requireSignedIn();
+  if (!isValidId(id) || typeof favourite !== "boolean") return false;
+
+  const { data, error } = await supabase
+    .from("recipes")
+    .update({ is_favourite: favourite })
+    .eq("id", id)
+    .eq("user_id", userId)
+    .select("id");
+
+  if (error) failed("update your favourites", error);
+  return (data ?? []).length > 0;
 }
 
 /**

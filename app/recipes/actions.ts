@@ -24,6 +24,7 @@ import {
   deleteRecipe,
   NotSignedInError,
   removeRecipePhoto,
+  setRecipeFavourite,
   TEXT_MAX_LENGTH,
   TITLE_MAX_LENGTH,
   updateRecipe,
@@ -103,6 +104,24 @@ export async function deleteRecipeAction(id: string): Promise<void> {
 
   revalidatePath("/recipes");
   redirect("/recipes");
+}
+
+/**
+ * Marks a recipe as a favourite or not. The value is checked again in
+ * lib/recipes.ts, since a server action can be called with anything.
+ */
+export async function setFavouriteAction(
+  id: string,
+  favourite: boolean,
+): Promise<{ ok: boolean }> {
+  const ok = await runOrRedirectToLogin(() => setRecipeFavourite(id, favourite));
+
+  if (ok) {
+    revalidatePath("/recipes");
+    revalidatePath(`/recipes/${id}`);
+    revalidatePath("/favourites");
+  }
+  return { ok };
 }
 
 // ---------------------------------------------------------------------------

@@ -1,7 +1,7 @@
-import { NotebookPen, Sparkles } from "lucide-react";
+import { Heart, NotebookPen, Sparkles } from "lucide-react";
 
 type HeadingIconProps = {
-  variant: "recipes" | "chat" | "edit";
+  variant: "recipes" | "chat" | "edit" | "favourites";
 };
 
 /**
@@ -23,6 +23,11 @@ export function HeadingIcon({ variant }: HeadingIconProps) {
       {variant === "chat" && (
         <span className="flex motion-safe:animate-twinkle-once">
           <Sparkles className="size-5 motion-safe:group-hover:animate-twinkle" />
+        </span>
+      )}
+      {variant === "favourites" && (
+        <span className="flex motion-safe:animate-heartbeat-once">
+          <Heart className="size-5 motion-safe:group-hover:animate-heartbeat" />
         </span>
       )}
       {variant === "edit" && (
