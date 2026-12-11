@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
   createRecipeViaUi,
   deleteRecipesViaUi,
@@ -12,6 +12,21 @@ import {
 // Every test creates its own recipes and deletes them afterwards (even when
 // the test fails), so the test account is empty again at the end.
 let createdTitles: string[] = [];
+
+/**
+ * Clicks a heart and waits until the server has saved the change. The heart
+ * fills at once on screen (optimistic), before the save is done, so a page
+ * load right after the click could otherwise run before the save or cut it off.
+ */
+async function toggleHeart(page: Page, heart: Locator) {
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.request().headers()['next-action'] !== undefined,
+  );
+  await heart.click();
+  expect((await saved).ok()).toBe(true);
+}
 
 test('signed-out visitor opening /favourites is sent to login', async ({ page }) => {
   await page.goto('/favourites');
@@ -48,7 +63,7 @@ test.describe('signed in', () => {
       name: `Add ${title} to favourites`,
     });
     await expect(addHeart).toHaveAttribute('aria-pressed', 'false');
-    await addHeart.click();
+    await toggleHeart(page, addHeart);
     const removeHeart = recipeItem(page, title).getByRole('button', {
       name: `Remove ${title} from favourites`,
     });
@@ -83,7 +98,7 @@ test.describe('signed in', () => {
     const viewHeart = page
       .getByRole('article')
       .getByRole('button', { name: `Remove ${title} from favourites` });
-    await viewHeart.click();
+    await toggleHeart(page, viewHeart);
     await expect(
       page.getByRole('article').getByRole('button', { name: `Add ${title} to favourites` }),
     ).toHaveAttribute('aria-pressed', 'false');
@@ -112,15 +127,19 @@ test.describe('signed in', () => {
       ingredients: '2 apples',
       instructions: 'Slice the apples.',
     });
-    await recipeItem(page, title).getByRole('button', { name: `Add ${title} to favourites` }).click();
+    await toggleHeart(
+      page,
+      recipeItem(page, title).getByRole('button', { name: `Add ${title} to favourites` }),
+    );
     await expect(
       recipeItem(page, title).getByRole('button', { name: `Remove ${title} from favourites` }),
     ).toHaveAttribute('aria-pressed', 'true');
 
     await page.goto('/favourites');
-    await recipeItem(page, title)
-      .getByRole('button', { name: `Remove ${title} from favourites` })
-      .click();
+    await toggleHeart(
+      page,
+      recipeItem(page, title).getByRole('button', { name: `Remove ${title} from favourites` }),
+    );
     await expect(recipeItem(page, title)).toHaveCount(0);
 
     // Still in the recipe list, just not a favourite any more.
