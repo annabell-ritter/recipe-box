@@ -51,6 +51,15 @@ have, substitutions, or techniques) and can follow up on earlier answers.
   are older than 24 hours, so the limits cannot be reset by deleting history.
   The OpenRouter spending limit on the API key is the hard cap on cost.
 
+## Recipe reading view
+
+Clicking a recipe card in the list opens `/recipes/[id]`, a read-only view
+with the title, photos, ingredients and instructions (line breaks kept). The
+X button or the Escape key closes it and returns to the list; the pencil
+opens the edit page. It loads the recipe with `getRecipe()` from
+`lib/recipes.ts`, so a missing or someone else's recipe shows the same
+"Recipe not found" page.
+
 ## Recipe import
 
 The `/recipes/import` page reads a recipe from a photo or PDF (German or
