@@ -30,6 +30,7 @@ async function EditRecipe({ params }: { params: Promise<{ id: string }> }) {
         ingredients: recipe.ingredients,
         instructions: recipe.instructions,
       }}
+      photos={{ recipeId: recipe.id, photos: recipe.photos }}
     />
   );
 }

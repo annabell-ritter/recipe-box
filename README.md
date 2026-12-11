@@ -44,6 +44,11 @@ Built with Next.js and Supabase, deployed on Vercel.
   and log out (Supabase Auth).
 - **Recipes:** create, edit and delete recipes with a title, ingredients and
   instructions. The list shows each recipe with a short ingredient preview.
+- **Recipe import:** read a recipe from a photo or PDF with AI and check it
+  before saving.
+- **Recipe photos:** add up to 5 photos to a recipe on its edit page. They
+  are shown below the instructions. Location, camera details and all other
+  photo metadata are removed before a photo is stored.
 - **AI cooking chat:** ask questions about cooking, recipes or ingredients.
   Conversations are saved, follow-up questions work, and "New conversation"
   starts a fresh one.
@@ -111,7 +116,8 @@ served by the app itself.
 | `/auth/sign-up-success`, `/auth/error` | everyone | Confirmation hint and error messages |
 | `/auth/confirm` | everyone | Handles the link in the confirmation email |
 | `/recipes` | signed in | List of your recipes |
-| `/recipes/new`, `/recipes/[id]/edit` | signed in | Create or edit a recipe |
+| `/recipes/import` | signed in | Read a recipe from a photo or PDF with AI |
+| `/recipes/new`, `/recipes/[id]/edit` | signed in | Create or edit a recipe (photos can be added once it is saved) |
 | `/chat` | signed in | AI cooking assistant (`/chat?c=<id>` opens a saved conversation) |
 
 ### Authentication
@@ -134,11 +140,46 @@ All database access goes through two central, server-only data handlers:
 Each function verifies the signed-in user before it touches the database.
 Pages and components never query Supabase for this data directly, and an
 ESLint rule (`eslint.config.mjs`) rejects queries to these tables anywhere
-else.
+else. The same rule keeps the `recipe-photos` Storage bucket inside
+`lib/recipes.ts`.
 
 On top of that, every table has **Row Level Security**: policies only allow a
 user to read and change rows where `user_id` is their own id. Even a bug in
 the app code could not return another user's data.
+
+### Recipe photos
+
+- Photos are added and removed on the edit page, one at a time, right away
+  (not with the Save button). Each recipe can have at most 5 photos.
+- The browser first shrinks each photo to at most 2000 px and re-encodes it as
+  JPEG. On the server, `lib/photo-processing.ts` decodes it and writes a new
+  JPEG with the `sharp` library, which keeps no metadata (EXIF, GPS location,
+  camera details, XMP, ICC). The server step always runs, so a request that
+  skips the browser cannot store metadata either.
+- Photos are stored in the private Supabase Storage bucket `recipe-photos` at
+  `{user_id}/{recipe_id}/{photo id}.jpg`. The recipe row lists them in
+  `photo_paths`. Storage policies only let a user read, upload and delete
+  files in their own folder, and only upload into a recipe they own.
+- The page shows photos through signed URLs that expire after one hour; the
+  bucket is never public.
+- Deleting a recipe also deletes its photos.
+- Known limit: the app uploads photos with the signed-in user's own session,
+  so a user who calls the Supabase Storage API directly (bypassing the app)
+  could store a photo that still has metadata. Only that user can ever see
+  it. If photos are ever shared with other users, uploads must move to a
+  server-only path so this cannot happen.
+
+### Recipe import
+
+- `/recipes/import` reads a recipe from a photo or PDF with the AI model, on
+  the server. The result opens in the recipe form to check before saving.
+- The file is never stored. It only exists in server memory for that one
+  request and is sent to OpenRouter and the model provider to be read.
+- Photos are shrunk and re-encoded in the browser, and then again on the
+  server (`lib/photo-processing.ts`), so no metadata such as the GPS location
+  is sent to the model.
+- PDFs are sent as they were uploaded. Their metadata (for example author,
+  software and dates) and any photos inside them are not cleaned.
 
 ### AI chat
 
@@ -238,10 +279,12 @@ appears on the deployed app.
 
 | Table | Columns |
 | --- | --- |
-| `recipes` | `id`, `user_id`, `title`, `ingredients`, `instructions`, `created_at` |
+| `recipes` | `id`, `user_id`, `title`, `ingredients`, `instructions`, `created_at`, `embedding`, `photo_paths` |
 | `chat_messages` | `id`, `user_id`, `conversation_id`, `role`, `content`, `created_at` |
 
 - Ingredients and instructions are plain text.
+- `photo_paths` lists up to 5 photo files in the private Storage bucket
+  `recipe-photos` (see [Recipe photos](#recipe-photos)).
 - A conversation is the set of `chat_messages` rows that share a
   `conversation_id`; there is no separate conversations table.
 - `id`, `user_id` and `created_at` are filled in by the database by default

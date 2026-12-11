@@ -49,6 +49,7 @@ export type Database = {
           id: string
           ingredients: string
           instructions: string
+          photo_paths: string[]
           title: string
           user_id: string
         }
@@ -59,6 +60,7 @@ export type Database = {
           id?: string
           ingredients?: string
           instructions?: string
+          photo_paths?: string[]
           title: string
           user_id?: string
         }
@@ -68,6 +70,7 @@ export type Database = {
           id?: string
           ingredients?: string
           instructions?: string
+          photo_paths?: string[]
           title?: string
           user_id?: string
         }

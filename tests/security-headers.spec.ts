@@ -10,6 +10,8 @@ test('security headers are sent on public and protected routes', async ({ reques
     expect(csp).toContain("default-src 'self'");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).toContain("object-src 'none'");
+    // Recipe photos load from signed Supabase Storage URLs.
+    expect(csp).toContain(`img-src 'self' blob: data: ${process.env.NEXT_PUBLIC_SUPABASE_URL}`);
 
     expect(headers['x-frame-options']).toBe('DENY');
     expect(headers['x-content-type-options']).toBe('nosniff');

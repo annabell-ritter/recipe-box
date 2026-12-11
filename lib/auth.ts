@@ -42,3 +42,24 @@ export async function getOptionalUser(): Promise<CurrentUser | null> {
     email: typeof claims.email === "string" ? claims.email : null,
   };
 }
+
+/**
+ * Like getOptionalUser, but asks Supabase Auth whether the session is still
+ * valid (getUser) instead of only checking the token locally (getClaims).
+ * A token from a session that was logged out is then rejected straight away,
+ * not only when it expires. Use it where a request costs money without
+ * touching the database, such as the recipe import's AI call.
+ */
+export async function getVerifiedUser(): Promise<CurrentUser | null> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.auth.getUser();
+
+  if (error || !data.user) {
+    return null;
+  }
+
+  return {
+    id: data.user.id,
+    email: data.user.email ?? null,
+  };
+}

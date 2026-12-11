@@ -20,40 +20,7 @@ import {
   IMPORT_NO_FILE_MESSAGE,
   IMPORT_TOO_LARGE_MESSAGE,
 } from "@/lib/import-limits";
-
-/**
- * Shrinks a photo so its longest side is at most IMPORT_IMAGE_MAX_SIDE and
- * re-encodes it as JPEG. This keeps phone photos well under the upload limit
- * and drops their metadata (such as the location). PDFs are sent as they are.
- * Transparent areas are painted white, since JPEG has no transparency. If the
- * browser cannot decode or draw the image, the original file is used.
- */
-async function prepareFile(file: File): Promise<File> {
-  if (!file.type.startsWith("image/")) return file;
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, IMPORT_IMAGE_MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.round(bitmap.width * scale);
-    canvas.height = Math.round(bitmap.height * scale);
-    const context = canvas.getContext("2d");
-    if (!context) {
-      bitmap.close();
-      return file;
-    }
-    context.fillStyle = "#ffffff";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", 0.85),
-    );
-    if (!blob) return file;
-    return new File([blob], "recipe.jpg", { type: "image/jpeg" });
-  } catch {
-    return file;
-  }
-}
+import { prepareImageForUpload } from "@/lib/prepare-image";
 
 export function RecipeImport() {
   const [result, setResult] = useState<ImportRecipeState>({});
@@ -68,7 +35,7 @@ export function RecipeImport() {
     }
 
     startTransition(async () => {
-      const file = await prepareFile(original);
+      const file = await prepareImageForUpload(original, IMPORT_IMAGE_MAX_SIDE);
       if (file.size > IMPORT_MAX_BYTES) {
         setResult({ error: IMPORT_TOO_LARGE_MESSAGE });
         return;
@@ -123,7 +90,8 @@ export function RecipeImport() {
         />
         <p id="file-hint" className="text-sm text-muted-foreground">
           JPG, PNG, WebP or PDF, up to {IMPORT_MAX_MB} MB. German and English recipes work. The file is
-          only read, never stored.
+          only read, never stored. Photo location and camera details are removed first; PDFs are sent
+          as they are.
         </p>
       </div>
 

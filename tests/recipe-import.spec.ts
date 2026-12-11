@@ -73,6 +73,19 @@ test.describe('recipe import with a fixed test result', () => {
     await expect(page.getByLabel('Photo or PDF of a recipe')).toBeVisible();
   });
 
+  test('a photo the server cannot decode is rejected before it reaches the model', async ({ page }) => {
+    // Starts like a JPEG, so it passes the type check, but is not a real image.
+    // Only the server-side metadata removal decodes it, so this error shows
+    // that step runs for every import photo.
+    await importFile(page, {
+      name: 'broken.jpg',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 0x41)]),
+    });
+    await expect(page.getByRole('alert').filter({ hasText: /photo could not be read/ })).toBeVisible();
+    await expect(page.getByLabel('Title')).toHaveCount(0);
+  });
+
   test('an unsupported file shows an error', async ({ page }) => {
     await importFile(page, {
       name: 'notes.txt',

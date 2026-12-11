@@ -37,8 +37,10 @@ A small web app where each signed-in user keeps their own private recipes (title
 
 ## Data
 - Two tables:
-  - `recipes` (`id`, `user_id`, `title`, `ingredients`, `instructions`, `created_at`, `embedding`). `embedding` (pgvector, 1536 numbers) is written by `lib/recipes.ts` when a recipe is saved, and filled in for older recipes before each chat answer. Signed-in users may only insert the three text fields.
+  - `recipes` (`id`, `user_id`, `title`, `ingredients`, `instructions`, `created_at`, `embedding`, `photo_paths`). `embedding` (pgvector, 1536 numbers) is written by `lib/recipes.ts` when a recipe is saved, and filled in for older recipes before each chat answer. Signed-in users may only insert the three text fields.
   - `chat_messages` (`id`, `user_id`, `conversation_id`, `role`, `content`, `created_at`) for saved chat history. A conversation is the set of rows sharing a `conversation_id`; there is no conversations table.
+- Recipe photos (at most 5 per recipe, listed in `recipes.photo_paths`, text[]) are stored in the private Storage bucket `recipe-photos` at `{user_id}/{recipe_id}/{id}.jpg`, used only from `lib/recipes.ts` (lint rule). Every photo is re-encoded on the server (`lib/photo-processing.ts`) so no metadata is stored.
+- Photos are only visible to their owner. Do not share photos with other users or make them public without first moving uploads to a server-only path, so a direct Storage API call cannot store a photo with metadata. Ask first, because that may require a Supabase secret key.
 - The chat finds matching recipes with the database function `match_recipes` (security invoker, so RLS applies; signed-in users only), called only from `lib/recipes.ts`.
 - Ingredients and instructions are plain text fields. Do not add extra tables (no ingredients, tags, collections, or conversations tables).
 - `chat_messages` is accessed only through its own central data handler, `lib/chats.ts` (server-only), with the same rules as `lib/recipes.ts`. A lint rule rejects queries to it anywhere else.
@@ -49,7 +51,7 @@ A small web app where each signed-in user keeps their own private recipes (title
 - Public: login/sign-up.
 - Protected: recipe list, recipe form (create/edit), recipe import (`/recipes/import`), chat (`/chat`).
 - Chat: an AI cooking assistant with saved conversations. It answers from the user's own recipes when they fit (RAG), copying saved ingredients and steps exactly, and otherwise from general cooking knowledge. A line under the message box says which model answers.
-- Recipe import: the user uploads a photo or PDF (German or English), the AI reads it server-side, and the result opens in the recipe form for review before saving. Uploaded files are never stored by the app (no Supabase Storage); they exist only in server memory for that one request and are sent to OpenRouter and the model provider to be read.
+- Recipe import: the user uploads a photo or PDF (German or English), the AI reads it server-side, and the result opens in the recipe form for review before saving. Uploaded files are never stored by the app (import files are never put in Supabase Storage; only recipe photos use it); they exist only in server memory for that one request and are sent to OpenRouter and the model provider to be read. Photos are re-encoded on the server (`lib/photo-processing.ts`) before they are sent to the model, so no photo metadata (such as the GPS location) leaves the app. PDFs are sent as uploaded.
 - The home route redirects based on sign-in status: signed-out visitors go to login, signed-in users go to their recipe list.
 
 ## Workflow

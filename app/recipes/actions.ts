@@ -4,17 +4,26 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { extractRecipeFromFile, NoRecipeFoundError, type ExtractedRecipe } from "@/lib/ai";
 import { isTestSubstituteOn } from "@/lib/ai-test-substitute";
-import { getOptionalUser } from "@/lib/auth";
+import { getVerifiedUser } from "@/lib/auth";
+import { detectFileType } from "@/lib/file-type";
 import {
   IMPORT_MAX_BYTES,
   IMPORT_NO_FILE_MESSAGE,
   IMPORT_TOO_LARGE_MESSAGE,
-  type ImportFileType,
 } from "@/lib/import-limits";
+import { stripAndResizePhoto, UnreadablePhotoError } from "@/lib/photo-processing";
 import {
+  PHOTO_LIMIT_MESSAGE,
+  PHOTO_MAX_BYTES,
+  PHOTO_TOO_LARGE_MESSAGE,
+  PHOTO_WRONG_TYPE_MESSAGE,
+} from "@/lib/photo-limits";
+import {
+  addRecipePhoto,
   createRecipe,
   deleteRecipe,
   NotSignedInError,
+  removeRecipePhoto,
   TEXT_MAX_LENGTH,
   TITLE_MAX_LENGTH,
   updateRecipe,
@@ -95,6 +104,106 @@ export async function deleteRecipeAction(id: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
+// Recipe photos (edit page)
+// ---------------------------------------------------------------------------
+
+export type PhotoActionState = { error?: string };
+
+// Soft per-user upload limit, in the memory of one server instance (same
+// caveats as the import limit below). The real caps are the 5 photos per
+// recipe and the 4 MB per photo; this only slows down a script that keeps
+// uploading and removing photos.
+const PHOTO_WINDOW_MS = 60 * 60 * 1000;
+const PHOTO_WINDOW_LIMIT = 30;
+const photoUploadTimes = new Map<string, number[]>();
+
+function recentPhotoUploads(userId: string): number[] {
+  const since = Date.now() - PHOTO_WINDOW_MS;
+  return (photoUploadTimes.get(userId) ?? []).filter((t) => t > since);
+}
+
+/**
+ * Adds a photo to one of the user's recipes. The photo is decoded and saved
+ * again as a new JPEG on the server, which removes all of its metadata
+ * (such as the GPS location), before it is stored.
+ */
+export async function uploadRecipePhotoAction(
+  recipeId: string,
+  formData: FormData,
+): Promise<PhotoActionState> {
+  // getUser, not getClaims: the photo is processed on the server before the
+  // data handler checks the user again, so a logged-out session must not pass.
+  const user = await getVerifiedUser();
+  if (!user) redirect("/auth/login");
+
+  const file = formData.get("photo");
+  if (!(file instanceof File) || file.size === 0) {
+    return { error: "Please choose a photo." };
+  }
+  if (file.size > PHOTO_MAX_BYTES) {
+    return { error: PHOTO_TOO_LARGE_MESSAGE };
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const type = detectFileType(bytes);
+  if (!type || type === "application/pdf") {
+    return { error: PHOTO_WRONG_TYPE_MESSAGE };
+  }
+
+  // Test runs (local dev server only) do not count towards the limit.
+  if (!(await isTestSubstituteOn())) {
+    const recent = recentPhotoUploads(user.id);
+    if (recent.length >= PHOTO_WINDOW_LIMIT) {
+      return { error: "You have uploaded a lot of photos in the last hour. Please try again later." };
+    }
+    photoUploadTimes.set(user.id, [...recent, Date.now()]);
+  }
+
+  let cleaned: Uint8Array;
+  try {
+    cleaned = await stripAndResizePhoto(bytes);
+  } catch (error) {
+    if (error instanceof UnreadablePhotoError) {
+      return { error: "This photo could not be read. Please try another one." };
+    }
+    throw error;
+  }
+
+  let result;
+  try {
+    result = await addRecipePhoto(recipeId, cleaned);
+  } catch (error) {
+    if (error instanceof NotSignedInError) redirect("/auth/login");
+    return { error: "The photo could not be saved. Please try again." };
+  }
+  if (!result.ok) {
+    if (result.reason === "limitReached") return { error: PHOTO_LIMIT_MESSAGE };
+    if (result.reason === "conflict") return { error: "The photos just changed. Please try again." };
+    return { error: "This recipe could not be found." };
+  }
+
+  revalidatePath(`/recipes/${recipeId}/edit`);
+  return {};
+}
+
+export async function removeRecipePhotoAction(
+  recipeId: string,
+  photoId: string,
+): Promise<PhotoActionState> {
+  let removed;
+  try {
+    removed = await removeRecipePhoto(recipeId, photoId);
+  } catch (error) {
+    if (error instanceof NotSignedInError) redirect("/auth/login");
+    return { error: "The photo could not be removed. Please try again." };
+  }
+  if (!removed) return { error: "This photo could not be found. Please reload the page." };
+
+  revalidatePath(`/recipes/${recipeId}/edit`);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
 // Recipe import (photo or PDF -> AI -> pre-filled form)
 // ---------------------------------------------------------------------------
 
@@ -123,28 +232,16 @@ function recordImport(userId: string) {
 }
 
 /**
- * Detects the real file type from its first bytes. The browser's file name
- * and declared type are not trusted.
- */
-function detectFileType(bytes: Uint8Array): ImportFileType | null {
-  const startsWith = (sig: number[], offset = 0) =>
-    sig.every((byte, i) => bytes[offset + i] === byte);
-  const ascii = (text: string) => Array.from(text, (c) => c.charCodeAt(0));
-
-  if (startsWith([0xff, 0xd8, 0xff])) return "image/jpeg";
-  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return "image/png";
-  if (startsWith(ascii("RIFF")) && startsWith(ascii("WEBP"), 8)) return "image/webp";
-  if (startsWith(ascii("%PDF-"))) return "application/pdf";
-  return null;
-}
-
-/**
  * Reads a recipe from an uploaded photo or PDF and returns it for the user
  * to review. Nothing is saved here: the file stays in memory for this request
  * only, and the recipe is saved later through createRecipeAction.
+ * Photos are re-encoded on the server first, so no metadata (such as the GPS
+ * location) is sent to the model. PDFs are sent as they were uploaded.
  */
 export async function importRecipeAction(formData: FormData): Promise<ImportRecipeState> {
-  const user = await getOptionalUser();
+  // getUser, not getClaims: the import calls the paid AI model without
+  // touching the database, so a logged-out session must not pass this check.
+  const user = await getVerifiedUser();
   if (!user) redirect("/auth/login");
 
   const file = formData.get("file");
@@ -155,10 +252,26 @@ export async function importRecipeAction(formData: FormData): Promise<ImportReci
     return { error: IMPORT_TOO_LARGE_MESSAGE };
   }
 
-  const bytes = new Uint8Array(await file.arrayBuffer());
-  const mimeType = detectFileType(bytes);
-  if (!mimeType) {
+  const uploaded = new Uint8Array(await file.arrayBuffer());
+  const uploadedType = detectFileType(uploaded);
+  if (!uploadedType) {
     return { error: "This file type is not supported. Please use a JPG, PNG, WebP or PDF." };
+  }
+
+  // Photos become a new, metadata-free JPEG, even if the browser step was
+  // skipped or failed. PDFs are not changed.
+  let bytes: Uint8Array = uploaded;
+  let mimeType = uploadedType;
+  if (uploadedType !== "application/pdf") {
+    try {
+      bytes = await stripAndResizePhoto(uploaded);
+      mimeType = "image/jpeg";
+    } catch (error) {
+      if (error instanceof UnreadablePhotoError) {
+        return { error: "This photo could not be read. Please try another file." };
+      }
+      throw error;
+    }
   }
 
   // Test runs (fake AI, local dev server only) do not count towards the limit.

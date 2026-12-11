@@ -58,16 +58,32 @@ English) with the same AI model as the chat (`AI_MODEL`), on the server only
 (`app/recipes/actions.ts` → `lib/ai.ts`). The result opens in the normal
 recipe form, so the user checks and corrects it before saving. The file is
 never stored by the app or in Supabase; it is only sent to OpenRouter and the
-model provider to be read. Photos are shrunk in the browser first; uploads
-are limited to 4 MB. A soft limit of about 10 imports per user per hour is
+model provider to be read. Photos are shrunk in the browser first and then
+re-encoded on the server with sharp (`lib/photo-processing.ts`), so no photo
+metadata reaches the model. PDFs are sent as uploaded, metadata included.
+Uploads are limited to 4 MB. A soft limit of about 10 imports per user per hour is
 counted in server memory, so it resets when a server instance restarts.
+
+## Recipe photos
+
+On the edit page (`components/recipe-photos.tsx`), a recipe can get up to 5
+photos, shown below the instructions. Each photo is uploaded on its own
+(`uploadRecipePhotoAction`), re-encoded on the server with sharp
+(`lib/photo-processing.ts`) so no metadata such as the GPS location is kept,
+and stored in the private Storage bucket `recipe-photos` at
+`{user_id}/{recipe_id}/{photo id}.jpg`. `recipes.photo_paths` lists them. Only
+`lib/recipes.ts` uses the bucket (lint rule). Photos are shown through signed
+URLs that last one hour. This is separate from the import: import files are
+still never stored.
 
 ## Where things are
 
 - `lib/recipes.ts` and `lib/chats.ts`: the only places that query the
   `recipes` and `chat_messages` tables (server-only; a lint rule enforces it).
-  `lib/recipes.ts` also stores the recipe embeddings and runs the recipe
-  search (`match_recipes`).
+  `lib/recipes.ts` also stores the recipe embeddings, runs the recipe
+  search (`match_recipes`) and is the only place that uses the
+  `recipe-photos` Storage bucket.
+- `lib/photo-processing.ts`: removes photo metadata on the server (sharp).
 - `lib/ai.ts`: all AI model calls (chat answers, recipe import, embeddings)
   and the model names (server-only).
 - `lib/ai-test-substitute.ts`: the fake AI answers and embeddings the tests
