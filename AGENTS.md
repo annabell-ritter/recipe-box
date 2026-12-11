@@ -15,7 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Recipe Box is a small web app where each signed-in user keeps their own
 private recipe collection. Users sign up and log in with email and password
 (Supabase Auth), then create, edit and delete recipes with a title,
-ingredients and instructions. Every user sees only their own recipes; nothing
+ingredients, instructions and up to 5 photos. Every user sees only their own recipes; nothing
 is shared between accounts.
 
 Built with Next.js (App Router), Supabase (Auth and Postgres with Row Level
@@ -73,8 +73,10 @@ photos, shown below the instructions. Each photo is uploaded on its own
 and stored in the private Storage bucket `recipe-photos` at
 `{user_id}/{recipe_id}/{photo id}.jpg`. `recipes.photo_paths` lists them. Only
 `lib/recipes.ts` uses the bucket (lint rule). Photos are shown through signed
-URLs that last one hour. This is separate from the import: import files are
-still never stored.
+URLs that last one hour. The database only accepts photo paths in the
+recipe's own folder (check on `recipes.photo_paths`), and `lib/recipes.ts`
+ignores any other path before it signs or removes a file. This is separate
+from the import: import files are still never stored.
 
 ## Where things are
 
@@ -84,11 +86,17 @@ still never stored.
   search (`match_recipes`) and is the only place that uses the
   `recipe-photos` Storage bucket.
 - `lib/photo-processing.ts`: removes photo metadata on the server (sharp).
+- `lib/photo-limits.ts`, `lib/prepare-image.ts`, `lib/file-type.ts`: photo
+  limits, browser-side image shrinking, and file type detection from the
+  first bytes.
 - `lib/ai.ts`: all AI model calls (chat answers, recipe import, embeddings)
   and the model names (server-only).
 - `lib/ai-test-substitute.ts`: the fake AI answers and embeddings the tests
   use, so no test makes a paid call (local dev server only).
 - `lib/auth.ts` and `proxy.ts`: server-side sign-in checks and redirects.
+  `getVerifiedUser()` asks Supabase whether the session is still valid; the
+  import and photo upload use it. `getOptionalUser()` and `requireUser()`
+  only check the token locally.
 - `supabase/migrations/`: database schema and RLS policies.
 - `tests/`: Playwright end-to-end tests.
 
