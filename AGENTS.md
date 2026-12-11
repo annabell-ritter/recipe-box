@@ -121,7 +121,10 @@ from the import: import files are still never stored.
   import and photo upload use it. `getOptionalUser()` and `requireUser()`
   only check the token locally.
 - `supabase/migrations/`: database schema and RLS policies.
-- `tests/`: Playwright end-to-end tests.
+- `tests/`: Playwright end-to-end tests. Controls that update the screen
+  before the server has saved (such as the favourite heart) need the test to
+  wait for the server action's response before loading another page; see
+  `toggleHeart()` in `tests/recipe-favourites.spec.ts`.
 
 See `README.md` for setup and how the app works, and `CLAUDE.md` for the
 project rules (auth, data access, security and workflow).

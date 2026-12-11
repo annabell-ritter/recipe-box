@@ -58,6 +58,7 @@ A small web app where each signed-in user keeps their own private recipes (title
 ## Workflow
 - One feature branch per build step, merged into `main` before the next one starts. Never merge a branch without being asked.
 - Add a Playwright happy-path test after each feature.
+- When a test clicks a control that updates the screen before the server action finishes (optimistic UI, like the favourite heart), it must wait for the server action's response before navigating, or the save can be lost (see `toggleHeart()` in `tests/recipe-favourites.spec.ts`).
 - Deploy to Vercel after the first working feature, then check the deployed app in an incognito window as a brand-new, signed-out visitor.
 - Finish with a full `/security-scan`, fix critical and high findings, then rescan in a fresh Claude Code session.
 - Commit messages must be descriptive. Never "updates" or "fix stuff".

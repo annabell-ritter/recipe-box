@@ -324,3 +324,27 @@ lists the findings that were fixed and what was changed for each.
     before its data handler checks the user again, so an old token could
     otherwise use server time.
   - The import and photo tests still pass.
+
+---
+
+# Reflection: code review of the favourite recipes
+
+Branch `feature/recipe-favourites` (PR #19), reviewed on 2026-12-11 with
+`/code-review`. The app code had no findings. This section lists the one
+finding in the tests and what was changed.
+
+### The favourites tests could fail at random
+- **Finding:** the heart fills on screen as soon as it is tapped
+  (optimistic update), before the server action has saved the change. The
+  tests checked only that filled heart and then loaded the next page with
+  `page.goto()`. That page load could arrive before the save was done, or
+  cancel it, so `/favourites` could still show the old state. The tests
+  passed locally only because the dev server saved quickly enough.
+- **Fix:**
+  - A helper in `tests/recipe-favourites.spec.ts`, `toggleHeart()`, clicks
+    the heart and waits for the server action's response (a POST with the
+    `next-action` header) and checks that it succeeded.
+  - All four heart clicks in the tests use it.
+  - The favourites tests passed three runs in a row, and the full suite
+    (29 tests) passes.
+  - CLAUDE.md and AGENTS.md now say how to test optimistic controls.
