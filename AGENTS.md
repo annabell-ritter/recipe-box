@@ -15,7 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Recipe Box is a small web app where each signed-in user keeps their own
 private recipe collection. Users sign up and log in with email and password
 (Supabase Auth), then create, edit and delete recipes with a title,
-ingredients and instructions. Every user sees only their own recipes; nothing
+ingredients, instructions and up to 5 photos. Every user sees only their own recipes; nothing
 is shared between accounts.
 
 Built with Next.js (App Router), Supabase (Auth and Postgres with Row Level
@@ -58,21 +58,45 @@ English) with the same AI model as the chat (`AI_MODEL`), on the server only
 (`app/recipes/actions.ts` → `lib/ai.ts`). The result opens in the normal
 recipe form, so the user checks and corrects it before saving. The file is
 never stored by the app or in Supabase; it is only sent to OpenRouter and the
-model provider to be read. Photos are shrunk in the browser first; uploads
-are limited to 4 MB. A soft limit of about 10 imports per user per hour is
+model provider to be read. Photos are shrunk in the browser first and then
+re-encoded on the server with sharp (`lib/photo-processing.ts`), so no photo
+metadata reaches the model. PDFs are sent as uploaded, metadata included.
+Uploads are limited to 4 MB. A soft limit of about 10 imports per user per hour is
 counted in server memory, so it resets when a server instance restarts.
+
+## Recipe photos
+
+On the edit page (`components/recipe-photos.tsx`), a recipe can get up to 5
+photos, shown below the instructions. Each photo is uploaded on its own
+(`uploadRecipePhotoAction`), re-encoded on the server with sharp
+(`lib/photo-processing.ts`) so no metadata such as the GPS location is kept,
+and stored in the private Storage bucket `recipe-photos` at
+`{user_id}/{recipe_id}/{photo id}.jpg`. `recipes.photo_paths` lists them. Only
+`lib/recipes.ts` uses the bucket (lint rule). Photos are shown through signed
+URLs that last one hour. The database only accepts photo paths in the
+recipe's own folder (check on `recipes.photo_paths`), and `lib/recipes.ts`
+ignores any other path before it signs or removes a file. This is separate
+from the import: import files are still never stored.
 
 ## Where things are
 
 - `lib/recipes.ts` and `lib/chats.ts`: the only places that query the
   `recipes` and `chat_messages` tables (server-only; a lint rule enforces it).
-  `lib/recipes.ts` also stores the recipe embeddings and runs the recipe
-  search (`match_recipes`).
+  `lib/recipes.ts` also stores the recipe embeddings, runs the recipe
+  search (`match_recipes`) and is the only place that uses the
+  `recipe-photos` Storage bucket.
+- `lib/photo-processing.ts`: removes photo metadata on the server (sharp).
+- `lib/photo-limits.ts`, `lib/prepare-image.ts`, `lib/file-type.ts`: photo
+  limits, browser-side image shrinking, and file type detection from the
+  first bytes.
 - `lib/ai.ts`: all AI model calls (chat answers, recipe import, embeddings)
   and the model names (server-only).
 - `lib/ai-test-substitute.ts`: the fake AI answers and embeddings the tests
   use, so no test makes a paid call (local dev server only).
 - `lib/auth.ts` and `proxy.ts`: server-side sign-in checks and redirects.
+  `getVerifiedUser()` asks Supabase whether the session is still valid; the
+  import and photo upload use it. `getOptionalUser()` and `requireUser()`
+  only check the token locally.
 - `supabase/migrations/`: database schema and RLS policies.
 - `tests/`: Playwright end-to-end tests.
 

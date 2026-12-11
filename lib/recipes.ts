@@ -2,12 +2,14 @@ import "server-only";
 import { createClient } from "@/lib/supabase/server";
 import type { Tables } from "@/lib/database.types";
 import { embedText, embedTexts } from "@/lib/ai";
+import { PHOTO_MAX_PER_RECIPE } from "@/lib/photo-limits";
 
 /**
  * Central data handler for recipes.
  *
- * This is the ONLY module that talks to the `recipes` table. Pages and
- * components must call these functions instead of querying Supabase.
+ * This is the ONLY module that talks to the `recipes` table and to the
+ * `recipe-photos` Storage bucket. Pages and components must call these
+ * functions instead of querying Supabase.
  *
  * Every function:
  * - verifies the signed-in user on the server with getUser() and throws
@@ -44,6 +46,19 @@ export type Recipe = {
   createdAt: string;
 };
 
+/** A stored recipe photo: its id and a short-lived signed URL to show it. */
+export type RecipePhoto = {
+  id: string;
+  url: string;
+};
+
+/** A recipe with its photos, for the edit page. */
+export type RecipeWithPhotos = Recipe & { photos: RecipePhoto[] };
+
+export type AddPhotoResult =
+  | { ok: true }
+  | { ok: false; reason: "notFound" | "limitReached" | "conflict" };
+
 /** What a form sends. Values are checked, never trusted. */
 export type RecipeInput = {
   title?: unknown;
@@ -75,6 +90,10 @@ export type MatchedRecipe = ContextRecipe & { similarity: number };
 // match. The threshold is a starting value to tune with real recipes.
 const CONTEXT_RECIPE_COUNT = 4;
 const SIMILARITY_THRESHOLD = 0.3;
+
+// Recipe photos live in the private bucket "recipe-photos" at
+// {user_id}/{recipe_id}/{photo id}.jpg. Signed URLs to show them last 1 hour.
+const PHOTO_URL_SECONDS = 60 * 60;
 
 // How many recipes without an embedding one backfill call fills in.
 const BACKFILL_BATCH_SIZE = 50;
@@ -226,6 +245,110 @@ async function storeEmbedding(
 }
 
 // ---------------------------------------------------------------------------
+// Photo helpers (not exported)
+// ---------------------------------------------------------------------------
+
+/** The recipe photo bucket. The only place the bucket name is used. */
+function photoBucket(supabase: ServerClient) {
+  return supabase.storage.from("recipe-photos");
+}
+
+function photoFolder(userId: string, recipeId: string): string {
+  return `${userId}/${recipeId}`;
+}
+
+function photoPath(userId: string, recipeId: string, photoId: string): string {
+  return `${photoFolder(userId, recipeId)}/${photoId}.jpg`;
+}
+
+const PHOTO_FILE_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.jpg$/;
+
+/**
+ * Keeps only paths in this recipe's own folder, in the expected format.
+ * photo_paths can be written by the user, so stored values are never used
+ * for signing or deleting files without this check (the database checks the
+ * same format, see 20261211140457_check_recipe_photo_paths.sql).
+ */
+function ownPhotoPaths(paths: string[], userId: string, recipeId: string): string[] {
+  const prefix = `${photoFolder(userId, recipeId)}/`;
+  return paths.filter(
+    (path) => path.startsWith(prefix) && PHOTO_FILE_PATTERN.test(path.slice(prefix.length)),
+  );
+}
+
+/** The photo id is the file name without ".jpg". */
+function photoIdOf(path: string): string {
+  return path.slice(path.lastIndexOf("/") + 1).replace(/\.jpg$/, "");
+}
+
+/** A Postgres array literal, to match photo_paths exactly in an update. */
+function arrayLiteral(paths: string[]): string {
+  // Paths only ever contain hex digits, dashes, slashes and ".jpg".
+  return `{${paths.join(",")}}`;
+}
+
+/** The photo paths of one of the user's recipes, or null if it isn't theirs. */
+async function photoPathsOf(
+  supabase: ServerClient,
+  userId: string,
+  recipeId: string,
+): Promise<string[] | null> {
+  const { data, error } = await supabase
+    .from("recipes")
+    .select("photo_paths")
+    .eq("id", recipeId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) failed("load your recipe's photos", error);
+  return data ? data.photo_paths : null;
+}
+
+/**
+ * Replaces photo_paths, but only if it still equals `expected`. If another
+ * upload or removal changed it in the meantime, nothing is written and false
+ * is returned, so no photo is lost from the list.
+ */
+async function swapPhotoPaths(
+  supabase: ServerClient,
+  userId: string,
+  recipeId: string,
+  expected: string[],
+  next: string[],
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("recipes")
+    .update({ photo_paths: next })
+    .eq("id", recipeId)
+    .eq("user_id", userId)
+    .filter("photo_paths", "eq", arrayLiteral(expected))
+    .select("id");
+  if (error) throw error;
+  return (data ?? []).length > 0;
+}
+
+/** Removes files from the bucket. Never throws; failures are only logged. */
+async function removePhotoFiles(supabase: ServerClient, paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  const { error } = await photoBucket(supabase).remove(paths);
+  if (error) console.error("[recipes] removing photo files failed:", error.name);
+}
+
+async function signedPhotos(supabase: ServerClient, paths: string[]): Promise<RecipePhoto[]> {
+  if (paths.length === 0) return [];
+  const { data, error } = await photoBucket(supabase).createSignedUrls(paths, PHOTO_URL_SECONDS);
+  if (error) {
+    console.error("[recipes] signing photo URLs failed:", error.name);
+    return [];
+  }
+  return (data ?? []).flatMap((item) =>
+    !item.error && item.path && item.signedUrl
+      ? [{ id: photoIdOf(item.path), url: item.signedUrl }]
+      : [],
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
 
@@ -244,20 +367,25 @@ export async function listRecipes(): Promise<RecipeSummary[]> {
   return (data ?? []).map(toSummary);
 }
 
-/** One of the signed-in user's recipes, or null if it doesn't exist or isn't theirs. */
-export async function getRecipe(id: string): Promise<Recipe | null> {
+/**
+ * One of the signed-in user's recipes with its photos, or null if it doesn't
+ * exist or isn't theirs.
+ */
+export async function getRecipe(id: string): Promise<RecipeWithPhotos | null> {
   const { supabase, userId } = await requireSignedIn();
   if (!isValidId(id)) return null;
 
   const { data, error } = await supabase
     .from("recipes")
-    .select(DETAIL_COLUMNS)
+    .select(`${DETAIL_COLUMNS}, photo_paths`)
     .eq("id", id)
     .eq("user_id", userId)
     .maybeSingle();
 
   if (error) failed("load this recipe", error);
-  return data ? toRecipe(data) : null;
+  if (!data) return null;
+  const paths = ownPhotoPaths(data.photo_paths, userId, data.id);
+  return { ...toRecipe(data), photos: await signedPhotos(supabase, paths) };
 }
 
 /** Creates a recipe owned by the signed-in user. */
@@ -318,10 +446,87 @@ export async function deleteRecipe(id: string): Promise<boolean> {
     .delete()
     .eq("id", id)
     .eq("user_id", userId)
-    .select("id");
+    .select("id, photo_paths");
 
   if (error) failed("delete your recipe", error);
-  return (data ?? []).length > 0;
+  const deleted = (data ?? []).length > 0;
+
+  // The recipe is gone; now remove its photos (best effort). Everything in
+  // the recipe's folder is removed, which also catches files left over from
+  // an upload that failed halfway.
+  if (deleted) {
+    const { data: files } = await photoBucket(supabase).list(photoFolder(userId, id), {
+      limit: 100,
+    });
+    const paths = new Set(data!.flatMap((row) => ownPhotoPaths(row.photo_paths, userId, id)));
+    for (const file of files ?? []) paths.add(`${photoFolder(userId, id)}/${file.name}`);
+    await removePhotoFiles(supabase, [...paths]);
+  }
+  return deleted;
+}
+
+/**
+ * Adds an already cleaned-up JPEG (see lib/photo-processing.ts) to one of
+ * the signed-in user's recipes. The file is uploaded first and then listed
+ * on the recipe; if listing it fails, the file is removed again.
+ */
+export async function addRecipePhoto(
+  recipeId: string,
+  jpegBytes: Uint8Array,
+): Promise<AddPhotoResult> {
+  const { supabase, userId } = await requireSignedIn();
+  if (!isValidId(recipeId)) return { ok: false, reason: "notFound" };
+
+  const current = await photoPathsOf(supabase, userId, recipeId);
+  if (!current) return { ok: false, reason: "notFound" };
+  if (current.length >= PHOTO_MAX_PER_RECIPE) return { ok: false, reason: "limitReached" };
+
+  const path = photoPath(userId, recipeId, crypto.randomUUID());
+  const { error: uploadError } = await photoBucket(supabase).upload(path, jpegBytes, {
+    contentType: "image/jpeg",
+    upsert: false,
+  });
+  if (uploadError) failed("upload your photo", uploadError);
+
+  try {
+    const saved = await swapPhotoPaths(supabase, userId, recipeId, current, [...current, path]);
+    if (!saved) {
+      await removePhotoFiles(supabase, [path]);
+      return { ok: false, reason: "conflict" };
+    }
+  } catch (error) {
+    await removePhotoFiles(supabase, [path]);
+    failed("save your photo", error);
+  }
+  return { ok: true };
+}
+
+/**
+ * Removes one photo from one of the signed-in user's recipes. Returns false
+ * if the recipe or photo wasn't found (or changed at the same moment).
+ */
+export async function removeRecipePhoto(recipeId: string, photoId: string): Promise<boolean> {
+  const { supabase, userId } = await requireSignedIn();
+  if (!isValidId(recipeId) || !isValidId(photoId)) return false;
+
+  const current = await photoPathsOf(supabase, userId, recipeId);
+  const path = photoPath(userId, recipeId, photoId);
+  if (!current || !current.includes(path)) return false;
+
+  let removed: boolean;
+  try {
+    removed = await swapPhotoPaths(
+      supabase,
+      userId,
+      recipeId,
+      current,
+      current.filter((p) => p !== path),
+    );
+  } catch (error) {
+    failed("remove your photo", error);
+  }
+  if (removed) await removePhotoFiles(supabase, [path]);
+  return removed;
 }
 
 /**

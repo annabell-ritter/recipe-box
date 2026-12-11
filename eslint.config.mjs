@@ -9,13 +9,15 @@ const compat = new FlatCompat({
   baseDirectory: __dirname,
 });
 
-// Covers the recipes table and its search function (match_recipes).
+// Covers the recipes table, its search function (match_recipes) and the
+// recipe-photos Storage bucket.
 const RECIPES_QUERY = {
   selector:
     "CallExpression[callee.property.name='from'][arguments.0.value='recipes'], " +
+    "CallExpression[callee.property.name='from'][arguments.0.value='recipe-photos'], " +
     "CallExpression[callee.property.name='rpc'][arguments.0.value='match_recipes']",
   message:
-    "Query the recipes table only in lib/recipes.ts. Use its functions instead.",
+    "Use the recipes table and the recipe-photos bucket only in lib/recipes.ts. Use its functions instead.",
 };
 
 const CHAT_QUERY = {

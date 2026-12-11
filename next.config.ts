@@ -12,7 +12,8 @@ const contentSecurityPolicy = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data:",
+  // Recipe photos are shown through signed Supabase Storage URLs.
+  `img-src 'self' blob: data: ${supabaseUrl}`.trim(),
   "font-src 'self'",
   `connect-src 'self' ${supabaseUrl} ${supabaseWs}`.trim(),
   "object-src 'none'",

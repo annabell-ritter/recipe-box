@@ -272,3 +272,55 @@ findings that were fixed and what was changed for each.
     removes nothing.
   - The test exception in `CLAUDE.md` and the matching lint comment were
     updated.
+
+---
+
+# Reflection: security scan after the recipe photos
+
+Branch `feature/recipe-photos` (PR #17), after a `/security-scan` on
+2026-12-11 that ran the Supabase, Next.js and Vercel scanners. This section
+lists the findings that were fixed and what was changed for each.
+
+### Users could write any text into a recipe's photo list
+- **Finding:** signed-in users may update `recipes.photo_paths`, so a direct
+  API call could store any text there, including paths in another user's
+  Storage folder. The app then signed those paths to show them and removed
+  them when the recipe was deleted. The Storage policies stopped this from
+  reaching other users' files, but that was the only layer of protection.
+- **Fix:**
+  - A new migration (`20261211140457_check_recipe_photo_paths.sql`) adds a
+    check on `recipes`: every entry must be exactly
+    `{the row's user_id}/{the row's id}/{uuid}.jpg`, and empty entries are
+    rejected. It uses only the row's own columns, so it needs no helper
+    function and no new permission.
+  - `lib/recipes.ts` also keeps only paths in the recipe's own folder, in
+    that format, before it signs or removes any file.
+  - Verified against the live database as the test user, writing directly
+    through the API: paths in another user's folder, in another recipe's
+    folder, with a wrong file name, mixed good and bad paths, and empty
+    entries were all refused; a correct path was accepted. The full test
+    suite still passes.
+
+### Removing a photo refreshed the page cache even when it failed
+- **Finding:** `removeRecipePhotoAction` called `revalidatePath` with the
+  recipe id from the request even when the removal was refused (invalid,
+  missing or someone else's recipe). It was harmless, but it let a signed-in
+  user trigger cache refreshes for any path string.
+- **Fix:** the cache is now refreshed only after a photo was actually
+  removed. Otherwise the action returns its error straight away.
+
+### The import still worked for a while after logging out
+- **Finding:** `importRecipeAction` checked sign-in with `getClaims()`,
+  which only checks the login token locally. A token from a session that
+  was logged out kept working until it expired (up to an hour), so a stolen
+  token could still trigger paid AI imports in that time, within the import
+  limit. Recipes and chat were not affected, because their data handlers
+  also check with `getUser()`.
+- **Fix:**
+  - A new helper, `getVerifiedUser()` in `lib/auth.ts`, asks Supabase Auth
+    whether the session is still valid (`getUser()`).
+  - The import uses it, so a logged-out session is rejected straight away.
+  - The photo upload uses it too. It processes the photo on the server
+    before its data handler checks the user again, so an old token could
+    otherwise use server time.
+  - The import and photo tests still pass.

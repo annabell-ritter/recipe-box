@@ -6,7 +6,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { RecipePhotos } from "@/components/recipe-photos";
 import type { RecipeFormState } from "@/app/recipes/actions";
+import type { RecipePhoto } from "@/lib/recipes";
 
 // Mirrors the server-side limits in lib/recipes.ts. The browser limits are
 // only a convenience; the server validates every submission again.
@@ -17,9 +19,11 @@ type RecipeFormProps = {
   action: (state: RecipeFormState, formData: FormData) => Promise<RecipeFormState>;
   submitLabel: string;
   initialValues?: { title: string; ingredients: string; instructions: string };
+  /** An existing recipe's photos. Without it, the form says to save first. */
+  photos?: { recipeId: string; photos: RecipePhoto[] };
 };
 
-export function RecipeForm({ action, submitLabel, initialValues }: RecipeFormProps) {
+export function RecipeForm({ action, submitLabel, initialValues, photos }: RecipeFormProps) {
   const [state, formAction, isPending] = useActionState(action, {});
   const [title, setTitle] = useState(initialValues?.title ?? "");
   const [ingredients, setIngredients] = useState(initialValues?.ingredients ?? "");
@@ -97,6 +101,14 @@ export function RecipeForm({ action, submitLabel, initialValues }: RecipeFormPro
           </p>
         )}
       </div>
+
+      {photos ? (
+        <RecipePhotos recipeId={photos.recipeId} photos={photos.photos} />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Save the recipe first to add photos.
+        </p>
+      )}
 
       <div className="flex items-center justify-end gap-2 border-t pt-6">
         <Button asChild variant="ghost">
