@@ -91,7 +91,9 @@ export async function updateRecipeAction(
   if (!result.ok) return toFormState(result);
 
   revalidatePath("/recipes");
-  redirect("/recipes");
+  revalidatePath(`/recipes/${id}`);
+  // Back to the reading view of the saved recipe, with any new photos.
+  redirect(`/recipes/${id}`);
 }
 
 export async function deleteRecipeAction(id: string): Promise<void> {
@@ -183,6 +185,7 @@ export async function uploadRecipePhotoAction(
   }
 
   revalidatePath(`/recipes/${recipeId}/edit`);
+  revalidatePath(`/recipes/${recipeId}`);
   return {};
 }
 
@@ -200,6 +203,7 @@ export async function removeRecipePhotoAction(
   if (!removed) return { error: "This photo could not be found. Please reload the page." };
 
   revalidatePath(`/recipes/${recipeId}/edit`);
+  revalidatePath(`/recipes/${recipeId}`);
   return {};
 }
 

@@ -50,7 +50,7 @@ A small web app where each signed-in user keeps their own private recipes (title
 
 ## Pages
 - Public: login/sign-up.
-- Protected: recipe list, recipe form (create/edit), recipe import (`/recipes/import`), chat (`/chat`).
+- Protected: recipe list, recipe reading view (`/recipes/[id]`, read-only, opened by clicking a recipe in the list), recipe form (create/edit), recipe import (`/recipes/import`), chat (`/chat`).
 - Chat: an AI cooking assistant with saved conversations. It answers from the user's own recipes when they fit (RAG), copying saved ingredients and steps exactly, and otherwise from general cooking knowledge. A line under the message box says which model answers.
 - Recipe import: the user uploads a photo or PDF (German or English), the AI reads it server-side, and the result opens in the recipe form for review before saving. Uploaded files are never stored by the app (import files are never put in Supabase Storage; only recipe photos use it); they exist only in server memory for that one request and are sent to OpenRouter and the model provider to be read. Photos are re-encoded on the server (`lib/photo-processing.ts`) before they are sent to the model, so no photo metadata (such as the GPS location) leaves the app. PDFs are sent as uploaded.
 - The home route redirects based on sign-in status: signed-out visitors go to login, signed-in users go to their recipe list.
