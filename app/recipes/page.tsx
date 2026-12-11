@@ -47,17 +47,27 @@ async function RecipeList() {
         {recipes.map((recipe) => (
           <li
             key={recipe.id}
-            className="group flex items-start justify-between gap-4 rounded-xl border bg-card p-5 shadow-sm transition hover:border-primary/30 hover:shadow-md"
+            className="group relative flex items-start justify-between gap-4 rounded-xl border bg-card p-5 shadow-sm transition hover:border-primary/30 hover:shadow-md"
           >
             <div className="min-w-0">
-              <h2 className="text-lg font-semibold leading-snug break-words">{recipe.title}</h2>
+              <h2 className="text-lg font-semibold leading-snug break-words">
+                {/* The link stretches over the whole card (after:inset-0), so
+                    a click anywhere opens the reading view. The edit and
+                    delete buttons sit above it (z-10), outside the link. */}
+                <Link
+                  href={`/recipes/${recipe.id}`}
+                  className="outline-none after:absolute after:inset-0 after:rounded-xl after:content-[''] focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                >
+                  {recipe.title}
+                </Link>
+              </h2>
               {recipe.ingredientsPreview && (
                 <p className="mt-1 line-clamp-2 text-sm text-muted-foreground break-words">
                   {recipe.ingredientsPreview}
                 </p>
               )}
             </div>
-            <div className="-mr-2 -mt-1 flex shrink-0 gap-1">
+            <div className="relative z-10 -mr-2 -mt-1 flex shrink-0 gap-1">
               <Button
                 asChild
                 variant="ghost"
