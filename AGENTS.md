@@ -74,6 +74,18 @@ recipe list. A recipe opened from Favourites closes back to Favourites
 through `setRecipeFavourite()` in `lib/recipes.ts`; it does not change the
 recipe's embedding.
 
+## Recipe search
+
+A search box above the recipe list (`/recipes?q=<term>`) shows only the
+recipes whose title, ingredients or instructions contain the term
+(case-insensitive keyword search, no AI). It searches on the server through
+`listRecipes({ search })` in `lib/recipes.ts`, which escapes the term so typed
+characters match as plain text (`*` matches any one character, because
+PostgREST cannot escape it). The term lives in the URL, so back, reload and
+bookmarks keep it. When nothing matches, "Ask the chat" opens
+`/chat?ask=<term>`: a new, empty conversation with the term in the message
+box. It is never sent automatically, so a link alone causes no AI call.
+
 ## Recipe import
 
 The `/recipes/import` page reads a recipe from a photo or PDF (German or
