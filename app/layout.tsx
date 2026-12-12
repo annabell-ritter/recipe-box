@@ -3,9 +3,16 @@ import { Cal_Sans, Geist } from "next/font/google";
 import { ThemeProvider } from "next-themes";
 import "./globals.css";
 
-const defaultUrl = process.env.VERCEL_URL
-  ? `https://${process.env.VERCEL_URL}`
-  : "http://localhost:3000";
+// The base for absolute links in the page metadata (e.g. social previews).
+// Production uses the app's public address (VERCEL_PROJECT_PRODUCTION_URL),
+// not VERCEL_URL: that is the deployment's own address, which sits behind
+// the Vercel login. Previews keep their own deployment address. Neither value
+// includes the protocol.
+const vercelHost =
+  process.env.VERCEL_ENV === "production"
+    ? process.env.VERCEL_PROJECT_PRODUCTION_URL
+    : process.env.VERCEL_URL;
+const defaultUrl = vercelHost ? `https://${vercelHost}` : "http://localhost:3000";
 
 export const metadata: Metadata = {
   metadataBase: new URL(defaultUrl),
