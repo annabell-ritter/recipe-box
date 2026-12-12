@@ -45,12 +45,14 @@ export type RecipeFormState = {
   formError?: string;
 };
 
-/** Reads only the three recipe fields; anything else in the form is ignored. */
+/** Reads only the recipe fields and tags; anything else in the form is ignored. */
 function readRecipeFields(formData: FormData): RecipeInput {
   return {
     title: formData.get("title"),
     ingredients: formData.get("ingredients"),
     instructions: formData.get("instructions"),
+    // Checked again in lib/recipes.ts: only known tags are kept.
+    tags: formData.getAll("tags"),
   };
 }
 
@@ -267,6 +269,14 @@ export async function importRecipeAction(formData: FormData): Promise<ImportReci
   const user = await getVerifiedUser();
   if (!user) redirect("/auth/login");
 
+  // The limit is checked before the file is read or re-encoded, so a user
+  // over the limit cannot make the server do that work either.
+  // Test runs (fake AI, local dev server only) do not count towards the limit.
+  const countsTowardsLimit = !(await isTestSubstituteOn());
+  if (countsTowardsLimit && recentImports(user.id).length >= IMPORT_WINDOW_LIMIT) {
+    return { error: "You have imported a lot of recipes in the last hour. Please try again later." };
+  }
+
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
     return { error: IMPORT_NO_FILE_MESSAGE };
@@ -295,12 +305,6 @@ export async function importRecipeAction(formData: FormData): Promise<ImportReci
       }
       throw error;
     }
-  }
-
-  // Test runs (fake AI, local dev server only) do not count towards the limit.
-  const countsTowardsLimit = !(await isTestSubstituteOn());
-  if (countsTowardsLimit && recentImports(user.id).length >= IMPORT_WINDOW_LIMIT) {
-    return { error: "You have imported a lot of recipes in the last hour. Please try again later." };
   }
 
   try {

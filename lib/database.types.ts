@@ -51,6 +51,7 @@ export type Database = {
           instructions: string
           is_favourite: boolean
           photo_paths: string[]
+          tags: string[]
           title: string
           user_id: string
         }
@@ -63,6 +64,7 @@ export type Database = {
           instructions?: string
           is_favourite?: boolean
           photo_paths?: string[]
+          tags?: string[]
           title: string
           user_id?: string
         }
@@ -74,6 +76,7 @@ export type Database = {
           instructions?: string
           is_favourite?: boolean
           photo_paths?: string[]
+          tags?: string[]
           title?: string
           user_id?: string
         }
@@ -95,6 +98,7 @@ export type Database = {
           ingredients: string
           instructions: string
           similarity: number
+          tags: string[]
           title: string
         }[]
       }

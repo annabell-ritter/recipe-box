@@ -31,14 +31,17 @@ export async function isTestSubstituteOn(): Promise<boolean> {
  * A fixed, predictable reply. It says how many messages the model would have
  * received, so a test can confirm the saved history (the AI's memory) was
  * loaded and passed along with the new question. If the instructions held
- * recipes from the user's collection, their titles are listed at the end, so
- * a test can confirm the recipe search (RAG) found them.
+ * recipes from the user's collection, their titles (and tags, if any) are
+ * listed at the end, so a test can confirm the recipe search (RAG) found them.
  */
 export function testSubstituteReply(messages: ChatMessage[], instructions = ""): string {
   const questionNumber = messages.filter((m) => m.role === "user").length;
   const last = messages[messages.length - 1]?.content ?? "";
   const count = `${messages.length} message${messages.length === 1 ? "" : "s"}`;
-  const titles = [...instructions.matchAll(/<recipe title="([^"]*)">/g)].map((m) => m[1]);
+  // Tags, if the recipe has any, follow its title: "Title (Vegan, Sweet)".
+  const titles = [...instructions.matchAll(/<recipe title="([^"]*)">\n(?:Tags: ([^\n]*)\n)?/g)].map(
+    (m) => (m[2] ? `${m[1]} (${m[2]})` : m[1]),
+  );
   const context = titles.length > 0 ? ` [recipes: ${titles.join("; ")}]` : "";
   return `Test reply ${questionNumber} (received ${count}): ${last}${context}`;
 }

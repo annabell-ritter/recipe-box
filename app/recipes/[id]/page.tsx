@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { CloseRecipeButton } from "@/components/close-recipe-button";
 import { FavouriteButton } from "@/components/favourite-button";
 import { RecipePhotoGallery } from "@/components/recipe-photo-gallery";
+import { RecipeTagList } from "@/components/recipe-tags";
 import { getRecipe, NotSignedInError } from "@/lib/recipes";
 
 // Read-only view of one recipe.
@@ -37,7 +38,11 @@ async function RecipeView({ params, searchParams }: PageProps) {
   return (
     <article className="flex flex-col gap-8 rounded-xl border bg-card p-5 shadow-sm sm:p-8">
       <header className="flex items-start justify-between gap-4">
-        <h1 className="min-w-0 text-2xl leading-tight break-words sm:text-3xl">{recipe.title}</h1>
+        <div className="flex min-w-0 flex-col gap-3">
+          <h1 className="text-2xl leading-tight break-words sm:text-3xl">{recipe.title}</h1>
+          {/* Each tag opens the recipe list filtered by it. */}
+          <RecipeTagList tags={recipe.tags} linked />
+        </div>
         <div className="-mr-2 -mt-1 flex shrink-0 gap-1">
           <FavouriteButton id={recipe.id} title={recipe.title} isFavourite={recipe.isFavourite} />
           {/* Opened from Favourites: reading only, no edit. */}

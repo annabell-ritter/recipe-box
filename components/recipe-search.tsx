@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
+import { recipesHref, type RecipeTag } from "@/lib/recipe-tags";
 
 /** How long to wait after the last keystroke before searching. */
 const SEARCH_DELAY_MS = 300;
@@ -13,13 +14,15 @@ const SEARCH_MAX_LENGTH = 100;
 type RecipeSearchProps = {
   /** The search term from the URL (?q=). */
   query: string;
+  /** The tag filter from the URL (?tag=), kept when the search changes. */
+  tags: RecipeTag[];
 };
 
 /**
  * The search box above the recipe list. It only updates ?q= in the URL; the
  * page searches on the server through lib/recipes.ts.
  */
-export function RecipeSearch({ query }: RecipeSearchProps) {
+export function RecipeSearch({ query, tags }: RecipeSearchProps) {
   const router = useRouter();
   const pathname = usePathname();
   const [value, setValue] = useState(query);
@@ -44,9 +47,7 @@ export function RecipeSearch({ query }: RecipeSearchProps) {
     const term = text.trim();
     if (term === lastPushed.current) return;
     lastPushed.current = term;
-    router.replace(term ? `${pathname}?q=${encodeURIComponent(term)}` : pathname, {
-      scroll: false,
-    });
+    router.replace(recipesHref({ search: term, tags }, pathname), { scroll: false });
   }
 
   function onChange(text: string) {
@@ -89,7 +90,7 @@ export function RecipeSearch({ query }: RecipeSearchProps) {
           }
         }}
         maxLength={SEARCH_MAX_LENGTH}
-        placeholder="Search titles, ingredients and steps…"
+        placeholder="Search titles, ingredients, steps and tags…"
         className="h-10 pr-10 pl-9"
       />
       {value && (

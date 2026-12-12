@@ -348,3 +348,50 @@ finding in the tests and what was changed.
   - The favourites tests passed three runs in a row, and the full suite
     (29 tests) passes.
   - CLAUDE.md and AGENTS.md now say how to test optimistic controls.
+
+---
+
+# Reflection: security scan after the recipe tags
+
+Branch `feature/recipe-tags` (PR #21), after a `/security-scan` on
+2026-12-12 that ran the Supabase, Next.js and Vercel scanners. Nothing
+Critical or High was found. This section lists the three findings that
+were fixed and what was changed for each.
+
+### The chat checked only the login token before paid AI calls
+- **Finding:** `sendChatMessage` first called `getOptionalUser()`, which only
+  checks the login token locally (`getClaims()`). It was safe in practice,
+  because the data handler calls `getUser()` before any paid embedding or
+  model call, but the protection depended on the order of those calls, which
+  a later change could break. (Next.js scanner, Low.)
+- **Fix:**
+  - The action now starts with `getVerifiedUser()` (`getUser()`), so a
+    logged-out session is rejected before anything else runs. This matches
+    the CLAUDE.md rule and the import and photo upload actions.
+  - The chat, import and login tests still pass.
+
+### The import limit was checked after the photo was processed
+- **Finding:** `importRecipeAction` read the upload and re-encoded the photo
+  (CPU work) before it checked the per-user import limit, so a signed-in
+  user over the limit could still make the server do that work. (Next.js
+  scanner, Low.)
+- **Fix:**
+  - The limit is now checked right after the user check, before the file is
+    read. Test runs (fake AI) still do not count towards it.
+  - Side effect: a user over the limit who uploads an unsupported file now
+    sees the limit message instead of the file-type error.
+  - The import tests still pass.
+
+### Metadata links pointed to an address behind the Vercel login
+- **Finding:** `app/layout.tsx` built `metadataBase` (the base for absolute
+  links in the page metadata, such as social-preview images) from
+  `VERCEL_URL`. In production that is the deployment's own address, which
+  is behind Deployment Protection, so outside visitors following such a
+  link saw a Vercel login page. It also revealed the deployment address.
+  Not a security hole. (Vercel scanner, Low.)
+- **Fix:**
+  - Production now uses `VERCEL_PROJECT_PRODUCTION_URL`, the app's public
+    address. Previews keep their own deployment address, and local
+    development still uses `http://localhost:3000`.
+  - The login and security-header tests still pass. The effect only shows
+    on a Vercel production deployment.

@@ -3,6 +3,7 @@ import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeleteRecipeButton } from "@/components/delete-recipe-button";
 import { FavouriteButton } from "@/components/favourite-button";
+import { RecipeTagList } from "@/components/recipe-tags";
 import type { RecipeSummary } from "@/lib/recipes";
 
 type RecipeListProps = {
@@ -50,6 +51,7 @@ export function RecipeList({ recipes, from }: RecipeListProps) {
                   {recipe.ingredientsPreview}
                 </p>
               )}
+              <RecipeTagList tags={recipe.tags} className="mt-2" />
             </div>
             <div className="relative z-10 -mr-2 -mt-1 flex shrink-0 gap-1">
               <FavouriteButton
