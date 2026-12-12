@@ -45,12 +45,14 @@ export type RecipeFormState = {
   formError?: string;
 };
 
-/** Reads only the three recipe fields; anything else in the form is ignored. */
+/** Reads only the recipe fields and tags; anything else in the form is ignored. */
 function readRecipeFields(formData: FormData): RecipeInput {
   return {
     title: formData.get("title"),
     ingredients: formData.get("ingredients"),
     instructions: formData.get("instructions"),
+    // Checked again in lib/recipes.ts: only known tags are kept.
+    tags: formData.getAll("tags"),
   };
 }
 

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useActionState, useState } from "react";
+import { Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -9,6 +10,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { RecipePhotos } from "@/components/recipe-photos";
 import type { RecipeFormState } from "@/app/recipes/actions";
 import type { RecipePhoto } from "@/lib/recipes";
+import { RECIPE_TAG_LABELS, RECIPE_TAGS, type RecipeTag } from "@/lib/recipe-tags";
 
 // Mirrors the server-side limits in lib/recipes.ts. The browser limits are
 // only a convenience; the server validates every submission again.
@@ -18,7 +20,12 @@ const TEXT_MAX_LENGTH = 10_000;
 type RecipeFormProps = {
   action: (state: RecipeFormState, formData: FormData) => Promise<RecipeFormState>;
   submitLabel: string;
-  initialValues?: { title: string; ingredients: string; instructions: string };
+  initialValues?: {
+    title: string;
+    ingredients: string;
+    instructions: string;
+    tags?: RecipeTag[];
+  };
   /** An existing recipe's photos. Without it, the form says to save first. */
   photos?: { recipeId: string; photos: RecipePhoto[] };
 };
@@ -28,6 +35,14 @@ export function RecipeForm({ action, submitLabel, initialValues, photos }: Recip
   const [title, setTitle] = useState(initialValues?.title ?? "");
   const [ingredients, setIngredients] = useState(initialValues?.ingredients ?? "");
   const [instructions, setInstructions] = useState(initialValues?.instructions ?? "");
+  // Controlled like the text fields, so the ticks survive a failed save.
+  const [tags, setTags] = useState<RecipeTag[]>(initialValues?.tags ?? []);
+
+  function toggleTag(tag: RecipeTag, on: boolean) {
+    setTags((current) =>
+      RECIPE_TAGS.filter((t) => (t === tag ? on : current.includes(t))),
+    );
+  }
 
   const errors = state.fieldErrors ?? {};
 
@@ -61,6 +76,36 @@ export function RecipeForm({ action, submitLabel, initialValues, photos }: Recip
           </p>
         )}
       </div>
+
+      <fieldset className="grid gap-2">
+        <legend className="mb-2 text-sm font-medium leading-none">Tags</legend>
+        <div className="flex flex-wrap gap-2">
+          {RECIPE_TAGS.map((tag) => {
+            const checked = tags.includes(tag);
+            return (
+              // A real checkbox inside a pill-shaped label: it is sent with
+              // the form as tags=<tag> and works with the keyboard. It is
+              // invisible but covers the whole pill, so it is never scrolled
+              // under the sticky header and the whole pill is clickable.
+              <label
+                key={tag}
+                className="relative inline-flex cursor-pointer items-center gap-1 rounded-full border bg-card px-3 py-1 text-sm transition-colors hover:bg-secondary has-[:checked]:border-primary has-[:checked]:bg-primary has-[:checked]:text-primary-foreground has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring"
+              >
+                <input
+                  type="checkbox"
+                  name="tags"
+                  value={tag}
+                  checked={checked}
+                  onChange={(e) => toggleTag(tag, e.target.checked)}
+                  className="absolute inset-0 size-full cursor-pointer appearance-none rounded-full opacity-0"
+                />
+                {checked && <Check className="size-3.5" aria-hidden="true" />}
+                {RECIPE_TAG_LABELS[tag]}
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
 
       <div className="grid gap-2">
         <Label htmlFor="ingredients">Ingredients</Label>

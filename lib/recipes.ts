@@ -3,6 +3,12 @@ import { createClient } from "@/lib/supabase/server";
 import type { Tables } from "@/lib/database.types";
 import { embedText, embedTexts } from "@/lib/ai";
 import { PHOTO_MAX_PER_RECIPE } from "@/lib/photo-limits";
+import {
+  cleanTags,
+  tagEmbeddingText,
+  tagsMatchingSearch,
+  type RecipeTag,
+} from "@/lib/recipe-tags";
 
 /**
  * Central data handler for recipes.
@@ -24,8 +30,8 @@ export const TITLE_MAX_LENGTH = 200;
 export const TEXT_MAX_LENGTH = 10_000;
 export const PREVIEW_MAX_LENGTH = 100;
 
-const SUMMARY_COLUMNS = "id, title, ingredients, created_at, is_favourite";
-const DETAIL_COLUMNS = "id, title, ingredients, instructions, created_at, is_favourite";
+const SUMMARY_COLUMNS = "id, title, ingredients, created_at, is_favourite, tags";
+const DETAIL_COLUMNS = "id, title, ingredients, instructions, created_at, is_favourite, tags";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -37,6 +43,7 @@ export type RecipeSummary = {
   ingredientsPreview: string;
   createdAt: string;
   isFavourite: boolean;
+  tags: RecipeTag[];
 };
 
 export type Recipe = {
@@ -46,6 +53,7 @@ export type Recipe = {
   instructions: string;
   createdAt: string;
   isFavourite: boolean;
+  tags: RecipeTag[];
 };
 
 /** A stored recipe photo: its id and a short-lived signed URL to show it. */
@@ -66,6 +74,8 @@ export type RecipeInput = {
   title?: unknown;
   ingredients?: unknown;
   instructions?: unknown;
+  /** Tag values; unknown ones are dropped (see cleanTags). */
+  tags?: unknown;
 };
 
 export type RecipeFieldErrors = Partial<
@@ -82,6 +92,7 @@ export type ContextRecipe = {
   title: string;
   ingredients: string;
   instructions: string;
+  tags: RecipeTag[];
 };
 
 /** A search result: the recipe and how close it is to the question (0 to 1). */
@@ -117,12 +128,12 @@ export class NotSignedInError extends Error {
 
 type DetailRow = Pick<
   Tables<"recipes">,
-  "id" | "title" | "ingredients" | "instructions" | "created_at" | "is_favourite"
+  "id" | "title" | "ingredients" | "instructions" | "created_at" | "is_favourite" | "tags"
 >;
 
 type SummaryRow = Pick<
   DetailRow,
-  "id" | "title" | "ingredients" | "created_at" | "is_favourite"
+  "id" | "title" | "ingredients" | "created_at" | "is_favourite" | "tags"
 >;
 
 /** Server-side client plus the verified signed-in user's id. */
@@ -155,6 +166,7 @@ function toSummary(row: SummaryRow): RecipeSummary {
     ingredientsPreview: previewOf(row.ingredients),
     createdAt: row.created_at,
     isFavourite: row.is_favourite,
+    tags: cleanTags(row.tags),
   };
 }
 
@@ -166,6 +178,7 @@ function toRecipe(row: DetailRow): Recipe {
     instructions: row.instructions,
     createdAt: row.created_at,
     isFavourite: row.is_favourite,
+    tags: cleanTags(row.tags),
   };
 }
 
@@ -181,7 +194,10 @@ function asText(value: unknown): string {
 function validateInput(
   input: RecipeInput,
 ):
-  | { ok: true; values: { title: string; ingredients: string; instructions: string } }
+  | {
+      ok: true;
+      values: { title: string; ingredients: string; instructions: string; tags: RecipeTag[] };
+    }
   | { ok: false; fieldErrors: RecipeFieldErrors } {
   const title = asText(input.title).trim();
   const ingredients = asText(input.ingredients).trim();
@@ -204,7 +220,7 @@ function validateInput(
   if (Object.keys(fieldErrors).length > 0) {
     return { ok: false, fieldErrors };
   }
-  return { ok: true, values: { title, ingredients, instructions } };
+  return { ok: true, values: { title, ingredients, instructions, tags: cleanTags(input.tags) } };
 }
 
 /** Logs the real database error on the server; callers get a generic one. */
@@ -213,9 +229,13 @@ function failed(action: string, error: unknown): never {
   throw new Error(`Could not ${action}. Please try again.`);
 }
 
-/** The text a recipe's embedding is made from: title, ingredients, steps. */
+/**
+ * The text a recipe's embedding is made from: title, tag names (English and
+ * German), ingredients, steps. Changing it means affected recipes must be
+ * embedded again (set their embedding to null; the chat's backfill refills).
+ */
 function embeddingTextOf(values: ContextRecipe): string {
-  return [values.title, values.ingredients, values.instructions]
+  return [values.title, tagEmbeddingText(values.tags), values.ingredients, values.instructions]
     .filter(Boolean)
     .join("\n\n")
     .slice(0, EMBEDDING_TEXT_MAX_LENGTH);
@@ -369,7 +389,8 @@ export function cleanSearchTerm(search: unknown): string {
 
 /**
  * A PostgREST `.or()` filter matching the term anywhere in the title,
- * ingredients or instructions (case-insensitive). LIKE wildcards are escaped
+ * ingredients or instructions (case-insensitive), or recipes with a tag whose
+ * English or German name contains it (see tagsMatchingSearch). LIKE wildcards are escaped
  * so they match literally, and the value is double-quoted (with `\` and `"`
  * escaped) so characters like `,` `(` `)` cannot change the filter.
  * PostgREST turns every `*` into the wildcard `%` and cannot escape it, so a
@@ -378,18 +399,23 @@ export function cleanSearchTerm(search: unknown): string {
 function searchFilter(term: string): string {
   const literal = term.replace(/[\\%_]/g, (char) => `\\${char}`).replaceAll("*", "_");
   const quoted = `"%${literal.replace(/[\\"]/g, (char) => `\\${char}`)}%"`;
-  return ["title", "ingredients", "instructions"]
-    .map((column) => `${column}.ilike.${quoted}`)
-    .join(",");
+  const filters = ["title", "ingredients", "instructions"].map(
+    (column) => `${column}.ilike.${quoted}`,
+  );
+  // Tags come from the fixed list (letters and dashes only), never from
+  // the typed term, so they need no escaping.
+  const tags = tagsMatchingSearch(term);
+  if (tags.length > 0) filters.push(`tags.ov.{${tags.join(",")}}`);
+  return filters.join(",");
 }
 
 /**
  * The signed-in user's recipes (or only their favourites), newest first.
  * With `search`, only recipes whose title, ingredients or instructions
- * contain the term.
+ * contain the term, or that have a tag matching it. With `tags`, only recipes that have all of those tags.
  */
 export async function listRecipes(
-  options: { favouritesOnly?: boolean; search?: string } = {},
+  options: { favouritesOnly?: boolean; search?: string; tags?: unknown } = {},
 ): Promise<RecipeSummary[]> {
   const { supabase, userId } = await requireSignedIn();
 
@@ -397,6 +423,8 @@ export async function listRecipes(
   if (options.favouritesOnly) query = query.eq("is_favourite", true);
   const term = cleanSearchTerm(options.search);
   if (term) query = query.or(searchFilter(term));
+  const tags = cleanTags(options.tags);
+  if (tags.length > 0) query = query.contains("tags", tags);
 
   const { data, error } = await query
     .order("created_at", { ascending: false })
@@ -610,6 +638,7 @@ export async function findRelevantRecipes(searchText: string): Promise<MatchedRe
     title: row.title,
     ingredients: row.ingredients,
     instructions: row.instructions,
+    tags: cleanTags(row.tags),
     similarity: row.similarity,
   }));
 }
@@ -625,13 +654,13 @@ export async function embedMissingRecipes(): Promise<number> {
 
   const { data, error } = await supabase
     .from("recipes")
-    .select("id, title, ingredients, instructions")
+    .select("id, title, ingredients, instructions, tags")
     .eq("user_id", userId)
     .is("embedding", null)
     .limit(BACKFILL_BATCH_SIZE);
 
   if (error) failed("find recipes to index", error);
-  const rows = data ?? [];
+  const rows = (data ?? []).map((row) => ({ ...row, tags: cleanTags(row.tags) }));
   if (rows.length === 0) return 0;
 
   const embeddings = await embedTexts(rows.map(embeddingTextOf));
