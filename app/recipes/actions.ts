@@ -269,6 +269,14 @@ export async function importRecipeAction(formData: FormData): Promise<ImportReci
   const user = await getVerifiedUser();
   if (!user) redirect("/auth/login");
 
+  // The limit is checked before the file is read or re-encoded, so a user
+  // over the limit cannot make the server do that work either.
+  // Test runs (fake AI, local dev server only) do not count towards the limit.
+  const countsTowardsLimit = !(await isTestSubstituteOn());
+  if (countsTowardsLimit && recentImports(user.id).length >= IMPORT_WINDOW_LIMIT) {
+    return { error: "You have imported a lot of recipes in the last hour. Please try again later." };
+  }
+
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) {
     return { error: IMPORT_NO_FILE_MESSAGE };
@@ -297,12 +305,6 @@ export async function importRecipeAction(formData: FormData): Promise<ImportReci
       }
       throw error;
     }
-  }
-
-  // Test runs (fake AI, local dev server only) do not count towards the limit.
-  const countsTowardsLimit = !(await isTestSubstituteOn());
-  if (countsTowardsLimit && recentImports(user.id).length >= IMPORT_WINDOW_LIMIT) {
-    return { error: "You have imported a lot of recipes in the last hour. Please try again later." };
   }
 
   try {

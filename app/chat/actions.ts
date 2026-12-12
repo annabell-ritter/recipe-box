@@ -1,6 +1,6 @@
 "use server";
 
-import { getOptionalUser } from "@/lib/auth";
+import { getVerifiedUser } from "@/lib/auth";
 import { generateChatReply, type ChatMessage } from "@/lib/ai";
 import { isTestSubstituteOn } from "@/lib/ai-test-substitute";
 import { HISTORY_LIMIT, MESSAGE_MAX_LENGTH } from "@/lib/chat-limits";
@@ -206,7 +206,10 @@ export async function sendChatMessage(
   conversationId: unknown,
   question: unknown,
 ): Promise<SendChatResult> {
-  const user = await getOptionalUser();
+  // getUser, not getClaims: answering calls paid AI models (embeddings and
+  // the chat model), so a logged-out session must be rejected here, not only
+  // later by the data handler.
+  const user = await getVerifiedUser();
   if (!user) {
     return { ok: false, error: "Your session has ended. Please log in again." };
   }
