@@ -13,21 +13,41 @@ type Message = { role: "user" | "assistant"; content: string };
 type ChatProps = {
   initialConversationId: string;
   initialMessages: Message[];
+  /** Text to put in the message box (from ?ask=). Never sent automatically. */
+  initialDraft?: string;
   /** Which AI model answers, shown under the message box for transparency. */
   modelLabel: string;
 };
 
-export function Chat({ initialConversationId, initialMessages, modelLabel }: ChatProps) {
+export function Chat({
+  initialConversationId,
+  initialMessages,
+  initialDraft = "",
+  modelLabel,
+}: ChatProps) {
   // Each send passes only the new question. The server loads the earlier
   // messages from Supabase itself (so the AI can follow up on them), saves
   // the question and reply, and the page loads them again after a reload.
   const [conversationId, setConversationId] = useState(initialConversationId);
   const [messages, setMessages] = useState<Message[]>(initialMessages);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const bottomRef = useRef<HTMLDivElement>(null);
+  const messageBoxRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    if (!initialDraft) return;
+    // Swap ?ask= for the new conversation's id, so a reload shows this
+    // conversation instead of filling in the question again.
+    window.history.replaceState(null, "", `/chat?c=${initialConversationId}`);
+    const box = messageBoxRef.current;
+    if (box) {
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    }
+  }, [initialDraft, initialConversationId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
@@ -173,6 +193,7 @@ export function Chat({ initialConversationId, initialMessages, modelLabel }: Cha
         </label>
         <Textarea
           id="chat-message"
+          ref={messageBoxRef}
           rows={2}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
