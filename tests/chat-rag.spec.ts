@@ -76,4 +76,52 @@ test.describe('chat answers from the user\'s own recipes', () => {
     const followUp = await ask('And the steps?', 3);
     await expect(followUp).toContainText(`[recipes: ${title}]`);
   });
+
+  test('tags: a tag name finds the recipe, the model sees its tags, tag links are clickable', async ({ page }) => {
+    // Neither recipe's text mentions "low carb" or "kohlenhydratarm"; only
+    // the tag does.
+    const taggedTitle = uniqueTitle('RAG Zucchinipuffer');
+    const otherTitle = uniqueTitle('RAG Pfannkuchen');
+    recipeTitles.push(taggedTitle, otherTitle);
+    await createRecipeViaUi(page, {
+      title: taggedTitle,
+      ingredients: 'Zucchini',
+      instructions: 'Braten.',
+      tags: ['Low-Carb'],
+    });
+    await createRecipeViaUi(page, {
+      title: otherTitle,
+      ingredients: 'Mehl',
+      instructions: 'Braten.',
+    });
+
+    await page.goto(`/chat?c=${newTestConversationId()}`);
+    const aiMessages = page
+      .getByRole('log', { name: 'Conversation' })
+      .locator('li[data-role="assistant"]');
+    const box = page.getByLabel('Message');
+
+    // The German tag name finds the tagged recipe (and only that one), and
+    // its tags are passed along with it.
+    await box.fill('Etwas kohlenhydratarm, low carb bitte?');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(aiMessages).toHaveCount(1);
+    await expect(aiMessages.first()).toContainText(`[recipes: ${taggedTitle} (Low-Carb)]`);
+    await expect(aiMessages.first()).not.toContainText(otherTitle);
+
+    // A tag list path in a reply becomes a link; one with an unknown tag
+    // stays text. (The test reply repeats the question.)
+    await box.fill('See /recipes?tag=low-carb and /recipes?tag=made-up');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(aiMessages).toHaveCount(2);
+    const reply = aiMessages.nth(1);
+    await expect(reply.getByRole('link')).toHaveCount(1);
+    await reply.getByRole('link', { name: '/recipes?tag=low-carb' }).click();
+    await expect(page).toHaveURL(/\/recipes\?tag=low-carb$/);
+    await expect(
+      page.getByRole('listitem').filter({
+        has: page.getByRole('heading', { name: taggedTitle, exact: true }),
+      }),
+    ).toBeVisible();
+  });
 });

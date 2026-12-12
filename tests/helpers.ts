@@ -28,12 +28,16 @@ export function recipeItem(page: Page, title: string) {
 
 export async function createRecipeViaUi(
   page: Page,
-  recipe: { title: string; ingredients: string; instructions: string },
+  recipe: { title: string; ingredients: string; instructions: string; tags?: string[] },
 ) {
   await page.goto('/recipes');
   await page.getByRole('link', { name: 'New recipe' }).click();
   await expect(page).toHaveURL(/\/recipes\/new$/);
   await page.getByLabel('Title').fill(recipe.title);
+  // Tag chips by their label, e.g. 'Vegan' or 'Fish & Seafood'.
+  for (const tag of recipe.tags ?? []) {
+    await page.getByRole('checkbox', { name: tag, exact: true }).check();
+  }
   await page.getByLabel('Ingredients').fill(recipe.ingredients);
   await page.getByLabel('Instructions').fill(recipe.instructions);
   await page.getByRole('button', { name: 'Save recipe' }).click();
