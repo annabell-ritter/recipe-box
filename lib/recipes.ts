@@ -359,14 +359,44 @@ async function signedPhotos(supabase: ServerClient, paths: string[]): Promise<Re
 // Public API
 // ---------------------------------------------------------------------------
 
-/** The signed-in user's recipes (or only their favourites), newest first. */
+/** Longest search term used; anything longer is cut. */
+export const SEARCH_MAX_LENGTH = 100;
+
+/** The search term as it is used: trimmed and cut to SEARCH_MAX_LENGTH. */
+export function cleanSearchTerm(search: unknown): string {
+  return typeof search === "string" ? search.trim().slice(0, SEARCH_MAX_LENGTH).trim() : "";
+}
+
+/**
+ * A PostgREST `.or()` filter matching the term anywhere in the title,
+ * ingredients or instructions (case-insensitive). LIKE wildcards are escaped
+ * so they match literally, and the value is double-quoted (with `\` and `"`
+ * escaped) so characters like `,` `(` `)` cannot change the filter.
+ * PostgREST turns every `*` into the wildcard `%` and cannot escape it, so a
+ * typed `*` becomes `_` (exactly one character, which includes `*` itself).
+ */
+function searchFilter(term: string): string {
+  const literal = term.replace(/[\\%_]/g, (char) => `\\${char}`).replaceAll("*", "_");
+  const quoted = `"%${literal.replace(/[\\"]/g, (char) => `\\${char}`)}%"`;
+  return ["title", "ingredients", "instructions"]
+    .map((column) => `${column}.ilike.${quoted}`)
+    .join(",");
+}
+
+/**
+ * The signed-in user's recipes (or only their favourites), newest first.
+ * With `search`, only recipes whose title, ingredients or instructions
+ * contain the term.
+ */
 export async function listRecipes(
-  options: { favouritesOnly?: boolean } = {},
+  options: { favouritesOnly?: boolean; search?: string } = {},
 ): Promise<RecipeSummary[]> {
   const { supabase, userId } = await requireSignedIn();
 
   let query = supabase.from("recipes").select(SUMMARY_COLUMNS).eq("user_id", userId);
   if (options.favouritesOnly) query = query.eq("is_favourite", true);
+  const term = cleanSearchTerm(options.search);
+  if (term) query = query.or(searchFilter(term));
 
   const { data, error } = await query
     .order("created_at", { ascending: false })

@@ -1,21 +1,55 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ChefHat, FileUp, Plus } from "lucide-react";
+import { ChefHat, FileUp, MessageCircle, Plus, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { HeadingIcon } from "@/components/heading-icon";
 import { RecipeList, RecipeListSkeleton } from "@/components/recipe-list";
-import { listRecipes, NotSignedInError } from "@/lib/recipes";
+import { RecipeSearch } from "@/components/recipe-search";
+import { cleanSearchTerm, listRecipes, NotSignedInError } from "@/lib/recipes";
+
+type RecipesPageProps = {
+  // ?q=<term> shows only the recipes that contain the term.
+  searchParams: Promise<{ q?: string | string[] }>;
+};
 
 // Recipe data comes only from the central handler (lib/recipes.ts).
 // All text is rendered as plain text through JSX, never as HTML.
-async function UserRecipes() {
+async function UserRecipes({ search }: { search: string }) {
   let recipes;
   try {
-    recipes = await listRecipes();
+    recipes = await listRecipes({ search });
   } catch (error) {
     if (error instanceof NotSignedInError) redirect("/auth/login");
     throw error;
+  }
+
+  if (recipes.length === 0 && search) {
+    return (
+      <div className="flex flex-col items-center rounded-xl border border-dashed bg-card/50 px-6 py-14 text-center">
+        <span className="flex size-12 items-center justify-center rounded-full bg-secondary text-secondary-foreground">
+          <SearchX className="size-6" aria-hidden="true" />
+        </span>
+        <p className="mt-4 font-semibold break-words">No recipes match &ldquo;{search}&rdquo;</p>
+        <p className="mt-1 max-w-xs text-sm text-muted-foreground">
+          The search looks for these exact words. The chat can also find recipes by meaning,
+          in German or English.
+        </p>
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+          <Button asChild>
+            {/* Only fills in the chat's message box; nothing is sent until
+                the user presses Send. */}
+            <Link href={`/chat?ask=${encodeURIComponent(search)}`}>
+              <MessageCircle aria-hidden="true" />
+              Ask the chat
+            </Link>
+          </Button>
+          <Button asChild variant="outline">
+            <Link href="/recipes">Show all recipes</Link>
+          </Button>
+        </div>
+      </div>
+    );
   }
 
   if (recipes.length === 0) {
@@ -41,7 +75,24 @@ async function UserRecipes() {
   return <RecipeList recipes={recipes} />;
 }
 
-export default function RecipesPage() {
+// Reads ?q= (inside Suspense, so the rest of the page can render first) and
+// shows the search box with the matching recipes.
+async function SearchableRecipes({ searchParams }: RecipesPageProps) {
+  const { q } = await searchParams;
+  const search = cleanSearchTerm(q);
+
+  return (
+    <>
+      <RecipeSearch query={search} />
+      {/* A new key shows the skeleton while a new search loads. */}
+      <Suspense key={search} fallback={<RecipeListSkeleton />}>
+        <UserRecipes search={search} />
+      </Suspense>
+    </>
+  );
+}
+
+export default function RecipesPage(props: RecipesPageProps) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex items-start justify-between gap-3 sm:items-center sm:gap-4">
@@ -73,9 +124,11 @@ export default function RecipesPage() {
           </Button>
         </div>
       </div>
-      <Suspense fallback={<RecipeListSkeleton />}>
-        <UserRecipes />
-      </Suspense>
+      <div className="flex flex-col gap-4">
+        <Suspense fallback={<RecipeListSkeleton />}>
+          <SearchableRecipes {...props} />
+        </Suspense>
+      </div>
     </div>
   );
 }
