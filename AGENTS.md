@@ -86,6 +86,32 @@ bookmarks keep it. When nothing matches, "Ask the chat" opens
 `/chat?ask=<term>`: a new, empty conversation with the term in the message
 box. It is never sent automatically, so a link alone causes no AI call.
 
+## Recipe tags
+
+Recipes can carry tags from a fixed list (Vegan, Vegetarian, Meat, Fish &
+Seafood, High-Protein, Sweet, Low-Carb), defined in `lib/recipe-tags.ts` and
+enforced by a check constraint on the `recipes.tags` column (text[]). Adding a
+tag means changing both, the constraint in a new migration. Tags are ticked
+as chips in the recipe form (new, edit and import review) and shown as badges
+on the recipe cards and in the reading view, where each badge opens the list
+filtered by it. A row of chips under the search box (`/recipes?tag=<tag>`,
+repeatable) filters the list on the server through `listRecipes({ tags })`:
+a recipe must have every selected tag. The filter works together with
+`?q=`, and unknown tags are dropped before the query. The search box also
+finds tags: a term that is part of a tag's English or German name (for
+example "veg", "Fleisch", "eiweiß") matches recipes with that tag, even if
+their text never mentions it (`tagsMatchingSearch()` in `lib/recipe-tags.ts`).
+The search matches any such tag; the chips require all selected tags.
+
+The chat knows the tags too: a recipe's embedding includes its tag names in
+English and German (`tagEmbeddingText()`), so "etwas vegetarisch" finds
+tagged recipes, and each recipe passed to the model has a `Tags:` line. Asked
+for all recipes with a tag, the chat names the ones it sees (at most 4) and
+points to `/recipes?tag=<tag>`. In AI replies only that exact path with known
+tags becomes a link (`components/chat.tsx`); everything else stays plain
+text. Changing the tag names in the embedding text means tagged recipes must
+be embedded again (set their embedding to null).
+
 ## Recipe import
 
 The `/recipes/import` page reads a recipe from a photo or PDF (German or
