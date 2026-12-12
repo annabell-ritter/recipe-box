@@ -348,3 +348,36 @@ finding in the tests and what was changed.
   - The favourites tests passed three runs in a row, and the full suite
     (29 tests) passes.
   - CLAUDE.md and AGENTS.md now say how to test optimistic controls.
+
+---
+
+# Reflection: security scan after the recipe tags
+
+Branch `feature/recipe-tags` (PR #21), after a `/security-scan` on
+2026-12-12 that ran the Supabase, Next.js and Vercel scanners. Nothing
+Critical or High was found. This section lists the two findings that were
+fixed and what was changed for each.
+
+### The chat checked only the login token before paid AI calls
+- **Finding:** `sendChatMessage` first called `getOptionalUser()`, which only
+  checks the login token locally (`getClaims()`). It was safe in practice,
+  because the data handler calls `getUser()` before any paid embedding or
+  model call, but the protection depended on the order of those calls, which
+  a later change could break. (Next.js scanner, Low.)
+- **Fix:**
+  - The action now starts with `getVerifiedUser()` (`getUser()`), so a
+    logged-out session is rejected before anything else runs. This matches
+    the CLAUDE.md rule and the import and photo upload actions.
+  - The chat, import and login tests still pass.
+
+### The import limit was checked after the photo was processed
+- **Finding:** `importRecipeAction` read the upload and re-encoded the photo
+  (CPU work) before it checked the per-user import limit, so a signed-in
+  user over the limit could still make the server do that work. (Next.js
+  scanner, Low.)
+- **Fix:**
+  - The limit is now checked right after the user check, before the file is
+    read. Test runs (fake AI) still do not count towards it.
+  - Side effect: a user over the limit who uploads an unsupported file now
+    sees the limit message instead of the file-type error.
+  - The import tests still pass.
