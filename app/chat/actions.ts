@@ -10,6 +10,7 @@ import {
   isConversationId,
   saveExchange,
 } from "@/lib/chats";
+import { RECIPE_TAG_LABELS, RECIPE_TAGS } from "@/lib/recipe-tags";
 import {
   embedMissingRecipes,
   findRelevantRecipes,
@@ -37,13 +38,27 @@ const SHORT_WINDOW_LIMIT = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_LIMIT = 200;
 
+// The app shows only exact /recipes?tag=<known tag> paths in replies as links
+// (see components/chat.tsx), so the model is told to write that plain path.
+const TAG_LIST_INSTRUCTIONS = [
+  `The user can tag recipes with these tags: ${RECIPE_TAGS.map((tag) => `${tag} (${RECIPE_TAG_LABELS[tag]})`).join(", ")}.`,
+  "You only ever see a few of the user's recipes, never the whole collection.",
+  "When the user asks for all, or a list of, their recipes with one of these tags",
+  "(for example 'all my vegan recipes' or 'meine vegetarischen Rezepte'), name the matching recipes you can see,",
+  "say there may be more, and point to the full list at /recipes?tag=<tag>, for example /recipes?tag=vegan",
+  "(several tags: /recipes?tag=vegan&tag=sweet). Write it exactly as that plain path, not as a Markdown link",
+  "or a full URL. Never invent any other links.",
+].join(" ");
+
 const INSTRUCTIONS =
   "You are a friendly cooking assistant inside a personal recipe app. " +
   "Help with recipes, ingredients, substitutions and cooking techniques. " +
-  "Keep answers clear and reasonably short.";
+  "Keep answers clear and reasonably short.\n\n" +
+  TAG_LIST_INSTRUCTIONS;
 
 const RECIPE_CONTEXT_INSTRUCTIONS = [
   "Below are recipes from the user's own collection that may relate to the question.",
+  "A recipe's 'Tags:' line lists the tags the user gave it.",
   "If one of them is relevant, base your answer on it and name it by its title.",
   "When the user asks for a saved recipe's ingredients or steps, copy them exactly as saved:",
   "same wording, same order, same amounts and the original language. Do not rephrase, shorten,",
@@ -79,6 +94,9 @@ function buildInstructions(recipes: ContextRecipe[]): string {
   for (const recipe of recipes) {
     const block =
       `<recipe title="${escapeForContext(recipe.title)}">\n` +
+      (recipe.tags.length > 0
+        ? `Tags: ${recipe.tags.map((tag) => RECIPE_TAG_LABELS[tag]).join(", ")}\n`
+        : "") +
       `Ingredients:\n${escapeForContext(recipe.ingredients)}\n\n` +
       `Instructions:\n${escapeForContext(recipe.instructions)}\n</recipe>`;
     if (blocks.length > 0 && used + block.length > CONTEXT_MAX_CHARACTERS) break;

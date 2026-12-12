@@ -1,14 +1,44 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
+import Link from "next/link";
 import { MessageCircle, Plus, SendHorizontal } from "lucide-react";
 import { HeadingIcon } from "@/components/heading-icon";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { sendChatMessage } from "@/app/chat/actions";
 import { HISTORY_LIMIT, MESSAGE_MAX_LENGTH } from "@/lib/chat-limits";
+import { linkedRecipeTags, RECIPE_TAG_LINK_PATTERN, recipesHref } from "@/lib/recipe-tags";
 
 type Message = { role: "user" | "assistant"; content: string };
+
+/**
+ * An AI reply as plain text, with one exception: the tag-filtered recipe
+ * list (/recipes?tag=vegan, see the chat instructions) becomes a link, but
+ * only that exact app path and only with known tags. The link is rebuilt
+ * from the tags, so a reply can never link anywhere else.
+ */
+function withRecipeTagLinks(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let last = 0;
+  for (const match of text.matchAll(RECIPE_TAG_LINK_PATTERN)) {
+    const tags = linkedRecipeTags(match[0]);
+    if (!tags) continue;
+    parts.push(text.slice(last, match.index));
+    parts.push(
+      <Link
+        key={match.index}
+        href={recipesHref({ tags })}
+        className="font-medium underline underline-offset-2 hover:no-underline"
+      >
+        {match[0]}
+      </Link>,
+    );
+    last = match.index + match[0].length;
+  }
+  parts.push(text.slice(last));
+  return parts;
+}
 
 type ChatProps = {
   initialConversationId: string;
@@ -144,7 +174,7 @@ export function Chat({
               }
             >
               <span className="sr-only">{message.role === "user" ? "You: " : "AI: "}</span>
-              {message.content}
+              {message.role === "assistant" ? withRecipeTagLinks(message.content) : message.content}
             </li>
           ))}
           {isPending && (
