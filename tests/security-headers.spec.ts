@@ -17,5 +17,7 @@ test('security headers are sent on public and protected routes', async ({ reques
     expect(headers['x-content-type-options']).toBe('nosniff');
     expect(headers['referrer-policy']).toBe('strict-origin-when-cross-origin');
     expect(headers['permissions-policy']).toContain('camera=()');
+    // Voice input in the chat: the app's own pages only, never other origins.
+    expect(headers['permissions-policy']).toContain('microphone=(self)');
   }
 });
