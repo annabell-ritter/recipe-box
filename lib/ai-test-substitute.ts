@@ -33,8 +33,9 @@ export async function isTestSubstituteOn(): Promise<boolean> {
  * loaded and passed along with the new question. If the instructions held
  * recipes from the user's collection, their titles (and tags, if any) are
  * listed at the end, so a test can confirm the recipe search (RAG) found them.
- * A recipe whose text did not reach the model in full (no closing </recipe>)
- * is marked "(incomplete)".
+ * A recipe marked as a favourite is followed by "(favourite)", and one whose
+ * text did not reach the model in full (no closing </recipe>) by
+ * "(incomplete)".
  *
  * A question containing TEST_CUT_OFF_MARKER gets a reply flagged as cut off,
  * as if the model had reached its output limit.
@@ -49,7 +50,8 @@ export function testSubstituteReply(messages: ChatMessage[], instructions = ""):
   const titles = [
     ...instructions.matchAll(/<recipe title="([^"]*)">\n(?:Tags: ([^\n]*)\n)?((?:(?!<recipe )[\s\S])*)/g),
   ].map((m) => {
-    const label = m[2] ? `${m[1]} (${m[2]})` : m[1];
+    let label = m[2] ? `${m[1]} (${m[2]})` : m[1];
+    if (m[3].startsWith("Favourite: yes\n")) label += " (favourite)";
     return m[3].includes("</recipe>") ? label : `${label} (incomplete)`;
   });
   const context = titles.length > 0 ? ` [recipes: ${titles.join("; ")}]` : "";

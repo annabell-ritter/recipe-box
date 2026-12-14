@@ -1,4 +1,4 @@
-import { test, expect, type Locator, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import {
   createRecipeViaUi,
   deleteRecipesViaUi,
@@ -6,27 +6,13 @@ import {
   logIn,
   missingTestUserMessage,
   recipeItem,
+  toggleHeart,
   uniqueTitle,
 } from './helpers';
 
 // Every test creates its own recipes and deletes them afterwards (even when
 // the test fails), so the test account is empty again at the end.
 let createdTitles: string[] = [];
-
-/**
- * Clicks a heart and waits until the server has saved the change. The heart
- * fills at once on screen (optimistic), before the save is done, so a page
- * load right after the click could otherwise run before the save or cut it off.
- */
-async function toggleHeart(page: Page, heart: Locator) {
-  const saved = page.waitForResponse(
-    (response) =>
-      response.request().method() === 'POST' &&
-      response.request().headers()['next-action'] !== undefined,
-  );
-  await heart.click();
-  expect((await saved).ok()).toBe(true);
-}
 
 test('signed-out visitor opening /favourites is sent to login', async ({ page }) => {
   await page.goto('/favourites');

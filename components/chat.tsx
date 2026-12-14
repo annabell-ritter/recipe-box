@@ -12,23 +12,39 @@ import { linkedRecipeTags, RECIPE_TAG_LINK_PATTERN, recipesHref } from "@/lib/re
 
 type Message = { role: "user" | "assistant"; content: string };
 
+const FAVOURITES_PATH = "/favourites";
+
+// A tag list path, or the plain /favourites path on its own (not as part of
+// a longer path or another site's URL, e.g. example.com/favourites).
+const CHAT_LINK_PATTERN = new RegExp(
+  `${RECIPE_TAG_LINK_PATTERN.source}|(?<![\\w./-])\\/favourites(?![\\w/-])`,
+  "g",
+);
+
 /**
- * An AI reply as plain text, with one exception: the tag-filtered recipe
- * list (/recipes?tag=vegan, see the chat instructions) becomes a link, but
- * only that exact app path and only with known tags. The link is rebuilt
- * from the tags, so a reply can never link anywhere else.
+ * An AI reply as plain text, with two exceptions: the tag-filtered recipe
+ * list (/recipes?tag=vegan) and the favourites page (/favourites), see the
+ * chat instructions, become links, but only those exact app paths and, for
+ * tags, only known tags. The link is rebuilt by the app, so a reply can
+ * never link anywhere else.
  */
-function withRecipeTagLinks(text: string): ReactNode[] {
+function withChatLinks(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
   let last = 0;
-  for (const match of text.matchAll(RECIPE_TAG_LINK_PATTERN)) {
-    const tags = linkedRecipeTags(match[0]);
-    if (!tags) continue;
+  for (const match of text.matchAll(CHAT_LINK_PATTERN)) {
+    let href: string;
+    if (match[0] === FAVOURITES_PATH) {
+      href = FAVOURITES_PATH;
+    } else {
+      const tags = linkedRecipeTags(match[0]);
+      if (!tags) continue;
+      href = recipesHref({ tags });
+    }
     parts.push(text.slice(last, match.index));
     parts.push(
       <Link
         key={match.index}
-        href={recipesHref({ tags })}
+        href={href}
         className="font-medium underline underline-offset-2 hover:no-underline"
       >
         {match[0]}
@@ -174,7 +190,7 @@ export function Chat({
               }
             >
               <span className="sr-only">{message.role === "user" ? "You: " : "AI: "}</span>
-              {message.role === "assistant" ? withRecipeTagLinks(message.content) : message.content}
+              {message.role === "assistant" ? withChatLinks(message.content) : message.content}
             </li>
           ))}
           {isPending && (

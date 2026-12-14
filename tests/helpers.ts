@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 // Credentials come from .env.local (git-ignored). Never hardcode or log them.
 export const testEmail = process.env.E2E_TEST_EMAIL;
@@ -61,4 +61,19 @@ export async function deleteRecipesViaUi(page: Page, titles: string[]) {
       await expect(item).toHaveCount(0);
     }
   }
+}
+
+/**
+ * Clicks a heart and waits until the server has saved the change. The heart
+ * fills at once on screen (optimistic), before the save is done, so a page
+ * load right after the click could otherwise run before the save or cut it off.
+ */
+export async function toggleHeart(page: Page, heart: Locator) {
+  const saved = page.waitForResponse(
+    (response) =>
+      response.request().method() === 'POST' &&
+      response.request().headers()['next-action'] !== undefined,
+  );
+  await heart.click();
+  expect((await saved).ok()).toBe(true);
 }

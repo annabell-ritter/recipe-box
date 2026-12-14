@@ -97,6 +97,7 @@ export type Database = {
           id: string
           ingredients: string
           instructions: string
+          is_favourite: boolean
           similarity: number
           tags: string[]
           title: string
