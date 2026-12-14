@@ -5,6 +5,8 @@ import {
   hasTestUser,
   logIn,
   missingTestUserMessage,
+  recipeItem,
+  toggleHeart,
   uniqueTitle,
 } from './helpers';
 import {
@@ -123,6 +125,54 @@ test.describe('chat answers from the user\'s own recipes', () => {
         has: page.getByRole('heading', { name: taggedTitle, exact: true }),
       }),
     ).toBeVisible();
+  });
+
+  test('favourites: the model is told which found recipes are favourites, /favourites is clickable', async ({ page }) => {
+    const favouriteTitle = uniqueTitle('RAG Kaiserschmarrn');
+    const otherTitle = uniqueTitle('RAG Kaiserschmarrn');
+    recipeTitles.push(favouriteTitle, otherTitle);
+    await createRecipeViaUi(page, {
+      title: favouriteTitle,
+      ingredients: 'Rosinen',
+      instructions: 'Zerrupfen.',
+    });
+    await createRecipeViaUi(page, {
+      title: otherTitle,
+      ingredients: 'Rosinen',
+      instructions: 'Zerrupfen.',
+    });
+    // Both recipes are on the list page after saving: mark one as a favourite.
+    await toggleHeart(
+      page,
+      recipeItem(page, favouriteTitle).getByRole('button', {
+        name: `Add ${favouriteTitle} to favourites`,
+      }),
+    );
+
+    await page.goto(`/chat?c=${newTestConversationId()}`);
+    const aiMessages = page
+      .getByRole('log', { name: 'Conversation' })
+      .locator('li[data-role="assistant"]');
+    const box = page.getByLabel('Message');
+
+    // Both recipes are found; only the favourite is marked as one.
+    await box.fill('Kaiserschmarrn mit Rosinen zerrupfen?');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(aiMessages).toHaveCount(1);
+    await expect(aiMessages.first()).toContainText(`${favouriteTitle} (favourite)`);
+    await expect(aiMessages.first()).toContainText(otherTitle);
+    await expect(aiMessages.first()).not.toContainText(`${otherTitle} (favourite)`);
+
+    // /favourites in a reply becomes a link; the same path inside another
+    // address stays text. (The test reply repeats the question.)
+    await box.fill('See /favourites but not https://example.com/favourites');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(aiMessages).toHaveCount(2);
+    const reply = aiMessages.nth(1);
+    await expect(reply.getByRole('link')).toHaveCount(1);
+    await reply.getByRole('link', { name: '/favourites' }).click();
+    await expect(page).toHaveURL(/\/favourites$/);
+    await expect(recipeItem(page, favouriteTitle)).toBeVisible();
   });
 
   test('a long recipe reaches the model whole, never cut off', async ({ page }) => {

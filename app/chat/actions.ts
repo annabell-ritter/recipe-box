@@ -15,7 +15,6 @@ import {
   embedMissingRecipes,
   findRelevantRecipes,
   NotSignedInError,
-  type ContextRecipe,
   type MatchedRecipe,
 } from "@/lib/recipes";
 
@@ -46,8 +45,9 @@ const SHORT_WINDOW_LIMIT = 20;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_LIMIT = 200;
 
-// The app shows only exact /recipes?tag=<known tag> paths in replies as links
-// (see components/chat.tsx), so the model is told to write that plain path.
+// The app shows only exact /recipes?tag=<known tag> paths and /favourites in
+// replies as links (see components/chat.tsx), so the model is told to write
+// those plain paths.
 const TAG_LIST_INSTRUCTIONS = [
   `The user can tag recipes with these tags: ${RECIPE_TAGS.map((tag) => `${tag} (${RECIPE_TAG_LABELS[tag]})`).join(", ")}.`,
   "You only ever see a few of the user's recipes, never the whole collection.",
@@ -55,18 +55,32 @@ const TAG_LIST_INSTRUCTIONS = [
   "(for example 'all my vegan recipes' or 'meine vegetarischen Rezepte'), name the matching recipes you can see,",
   "say there may be more, and point to the full list at /recipes?tag=<tag>, for example /recipes?tag=vegan",
   "(several tags: /recipes?tag=vegan&tag=sweet). Write it exactly as that plain path, not as a Markdown link",
-  "or a full URL. Never invent any other links.",
+  "or a full URL.",
+].join(" ");
+
+// Favourites are only mentioned, never used to pick recipes, and the
+// /favourites link is given only when the user asks for their favourites.
+const FAVOURITE_INSTRUCTIONS = [
+  "The user can mark recipes as favourites with a heart.",
+  "When the user asks for all, or a list of, their favourite recipes",
+  "(for example 'my favourites', 'meine Favoriten' or 'meine Lieblingsrezepte'), name the favourites you can see,",
+  "say there may be more, and point to the full list at /favourites, written exactly as that plain path.",
+  "Only give that link when the user asks for their favourites.",
+  "Never invent any other links.",
 ].join(" ");
 
 const INSTRUCTIONS =
   "You are a friendly cooking assistant inside a personal recipe app. " +
   "Help with recipes, ingredients, substitutions and cooking techniques. " +
   "Keep answers clear and reasonably short.\n\n" +
-  TAG_LIST_INSTRUCTIONS;
+  TAG_LIST_INSTRUCTIONS +
+  "\n\n" +
+  FAVOURITE_INSTRUCTIONS;
 
 const RECIPE_CONTEXT_INSTRUCTIONS = [
   "Below are recipes from the user's own collection that may relate to the question.",
   "A recipe's 'Tags:' line lists the tags the user gave it.",
+  "A 'Favourite: yes' line means it is one of the user's favourites; you may mention that when you suggest it.",
   "If one of them is relevant, base your answer on it and name it by its title.",
   "When the user asks for a saved recipe's ingredients or steps, copy them exactly as saved:",
   "same wording, same order, same amounts and the original language. Do not rephrase, shorten,",
@@ -98,7 +112,7 @@ function escapeForContext(text: string): string {
  * A recipe is never cut: the model is told to copy saved recipes exactly, so
  * a shortened one would be passed off as complete.
  */
-function buildInstructions(recipes: ContextRecipe[]): string {
+function buildInstructions(recipes: MatchedRecipe[]): string {
   if (recipes.length === 0) return INSTRUCTIONS;
 
   const blocks: string[] = [];
@@ -109,6 +123,7 @@ function buildInstructions(recipes: ContextRecipe[]): string {
       (recipe.tags.length > 0
         ? `Tags: ${recipe.tags.map((tag) => RECIPE_TAG_LABELS[tag]).join(", ")}\n`
         : "") +
+      (recipe.isFavourite ? "Favourite: yes\n" : "") +
       `Ingredients:\n${escapeForContext(recipe.ingredients)}\n\n` +
       `Instructions:\n${escapeForContext(recipe.instructions)}\n</recipe>`;
     if (blocks.length > 0 && used + block.length > CONTEXT_MAX_CHARACTERS) break;
@@ -149,7 +164,7 @@ function logMatches(recipes: MatchedRecipe[]): void {
 async function recipesForQuestion(
   question: string,
   history: ChatMessage[],
-): Promise<ContextRecipe[]> {
+): Promise<MatchedRecipe[]> {
   try {
     await embedMissingRecipes();
   } catch (error) {
@@ -239,7 +254,7 @@ export async function sendChatMessage(
   }
 
   let messages: ChatMessage[];
-  let recipes: ContextRecipe[];
+  let recipes: MatchedRecipe[];
   try {
     const [limitMessage, history] = await Promise.all([
       checkSendingLimit(),

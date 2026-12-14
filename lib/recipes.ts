@@ -95,8 +95,11 @@ export type ContextRecipe = {
   tags: RecipeTag[];
 };
 
-/** A search result: the recipe and how close it is to the question (0 to 1). */
-export type MatchedRecipe = ContextRecipe & { similarity: number };
+/**
+ * A search result: the recipe, whether it is one of the user's favourites,
+ * and how close it is to the question (0 to 1).
+ */
+export type MatchedRecipe = ContextRecipe & { isFavourite: boolean; similarity: number };
 
 // Recipe search for the chat (RAG). How many of the closest recipes to pass
 // along, and how similar (0 to 1, cosine) a recipe must be to count as a
@@ -639,6 +642,7 @@ export async function findRelevantRecipes(searchText: string): Promise<MatchedRe
     ingredients: row.ingredients,
     instructions: row.instructions,
     tags: cleanTags(row.tags),
+    isFavourite: row.is_favourite === true,
     similarity: row.similarity,
   }));
 }
