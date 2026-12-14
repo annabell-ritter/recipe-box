@@ -27,8 +27,16 @@ import {
  * server; the browser only ever receives the reply text.
  */
 
-// Keeps the cost of a single request small.
-const MAX_OUTPUT_TOKENS = 2_000;
+// Caps the cost of a single reply. High enough for the model to copy a long
+// saved recipe in full (plus its reasoning), low enough that a reply stays
+// under the 20,000-character limit for saved chat messages. Only the tokens
+// actually written are paid for, so short answers cost the same as before.
+const MAX_OUTPUT_TOKENS = 5_000;
+
+// Added to a reply that stopped early, so a shortened answer (or recipe) is
+// never shown as if it were complete.
+const CUT_OFF_NOTE =
+  "\n\n(This answer was cut off because it got too long. Open the recipe from your recipe list to see it in full, or ask for a shorter answer.)";
 
 // Per-user sending limits, counted from the user's saved questions. They
 // slow down heavy use from one account but are not a hard cap; the OpenRouter
@@ -75,6 +83,8 @@ const RECIPE_CONTEXT_INSTRUCTIONS = [
 const SEARCH_PREVIOUS_QUESTIONS = 2;
 
 // Caps how much recipe text goes into one request, to keep its cost bounded.
+// The best match is always sent whole, even if it alone is longer than this;
+// further matches are added only if they fit whole.
 const CONTEXT_MAX_CHARACTERS = 12_000;
 
 /** Escapes text placed inside the <recipe> markers so it cannot close them. */
@@ -85,6 +95,8 @@ function escapeForContext(text: string): string {
 /**
  * The model's instructions, plus the user's matching recipes if there are
  * any. Recipes are added best match first until the character cap is reached.
+ * A recipe is never cut: the model is told to copy saved recipes exactly, so
+ * a shortened one would be passed off as complete.
  */
 function buildInstructions(recipes: ContextRecipe[]): string {
   if (recipes.length === 0) return INSTRUCTIONS;
@@ -100,7 +112,7 @@ function buildInstructions(recipes: ContextRecipe[]): string {
       `Ingredients:\n${escapeForContext(recipe.ingredients)}\n\n` +
       `Instructions:\n${escapeForContext(recipe.instructions)}\n</recipe>`;
     if (blocks.length > 0 && used + block.length > CONTEXT_MAX_CHARACTERS) break;
-    blocks.push(block.slice(0, CONTEXT_MAX_CHARACTERS));
+    blocks.push(block);
     used += block.length;
   }
   return `${INSTRUCTIONS}\n\n${RECIPE_CONTEXT_INSTRUCTIONS}\n\n${blocks.join("\n\n")}`;
@@ -248,11 +260,12 @@ export async function sendChatMessage(
   }
 
   let reply: string;
+  let cutOff: boolean;
   try {
-    reply = await generateChatReply(messages, {
+    ({ text: reply, cutOff } = await generateChatReply(messages, {
       instructions: buildInstructions(recipes),
       maxOutputTokens: MAX_OUTPUT_TOKENS,
-    });
+    }));
   } catch (error) {
     // Log only the error type and status code, never request details.
     const status = (error as { statusCode?: number })?.statusCode;
@@ -263,6 +276,7 @@ export async function sendChatMessage(
   if (!reply.trim()) {
     return { ok: false, error: "The AI sent an empty reply. Please try again." };
   }
+  if (cutOff) reply = reply.trimEnd() + CUT_OFF_NOTE;
 
   // Saving happens only after a successful reply, so the history never holds
   // a question without its answer. A failed save still shows the reply.

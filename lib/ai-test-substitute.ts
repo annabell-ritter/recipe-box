@@ -1,6 +1,6 @@
 import "server-only";
 import { cookies } from "next/headers";
-import type { ChatMessage, ExtractedRecipe } from "@/lib/ai";
+import type { ChatMessage, ChatReply, ExtractedRecipe } from "@/lib/ai";
 
 // Same as EMBEDDING_DIMENSIONS in lib/ai.ts (a value import from there would
 // be circular) and the vector(1536) column in the recipes table.
@@ -33,17 +33,30 @@ export async function isTestSubstituteOn(): Promise<boolean> {
  * loaded and passed along with the new question. If the instructions held
  * recipes from the user's collection, their titles (and tags, if any) are
  * listed at the end, so a test can confirm the recipe search (RAG) found them.
+ * A recipe whose text did not reach the model in full (no closing </recipe>)
+ * is marked "(incomplete)".
+ *
+ * A question containing TEST_CUT_OFF_MARKER gets a reply flagged as cut off,
+ * as if the model had reached its output limit.
  */
-export function testSubstituteReply(messages: ChatMessage[], instructions = ""): string {
+export const TEST_CUT_OFF_MARKER = "[test: cut off]";
+
+export function testSubstituteReply(messages: ChatMessage[], instructions = ""): ChatReply {
   const questionNumber = messages.filter((m) => m.role === "user").length;
   const last = messages[messages.length - 1]?.content ?? "";
   const count = `${messages.length} message${messages.length === 1 ? "" : "s"}`;
   // Tags, if the recipe has any, follow its title: "Title (Vegan, Sweet)".
-  const titles = [...instructions.matchAll(/<recipe title="([^"]*)">\n(?:Tags: ([^\n]*)\n)?/g)].map(
-    (m) => (m[2] ? `${m[1]} (${m[2]})` : m[1]),
-  );
+  const titles = [
+    ...instructions.matchAll(/<recipe title="([^"]*)">\n(?:Tags: ([^\n]*)\n)?((?:(?!<recipe )[\s\S])*)/g),
+  ].map((m) => {
+    const label = m[2] ? `${m[1]} (${m[2]})` : m[1];
+    return m[3].includes("</recipe>") ? label : `${label} (incomplete)`;
+  });
   const context = titles.length > 0 ? ` [recipes: ${titles.join("; ")}]` : "";
-  return `Test reply ${questionNumber} (received ${count}): ${last}${context}`;
+  return {
+    text: `Test reply ${questionNumber} (received ${count}): ${last}${context}`,
+    cutOff: last.includes(TEST_CUT_OFF_MARKER),
+  };
 }
 
 /**

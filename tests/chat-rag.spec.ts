@@ -124,4 +124,48 @@ test.describe('chat answers from the user\'s own recipes', () => {
       }),
     ).toBeVisible();
   });
+
+  test('a long recipe reaches the model whole, never cut off', async ({ page }) => {
+    // About 18,000 characters, well over the chat's 12,000-character recipe
+    // budget. The test reply marks a recipe "(incomplete)" if its text did
+    // not arrive in full.
+    const title = uniqueTitle('RAG Langer Mohnstrudel');
+    recipeTitles.push(title);
+    await createRecipeViaUi(page, {
+      title,
+      ingredients: 'Quark\n'.repeat(1_500),
+      instructions: 'Rühren.\n'.repeat(1_125),
+    });
+
+    await page.goto(`/chat?c=${newTestConversationId()}`);
+    const aiMessages = page
+      .getByRole('log', { name: 'Conversation' })
+      .locator('li[data-role="assistant"]');
+    await page.getByLabel('Message').fill(`${title} Quark`);
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(aiMessages).toHaveCount(1);
+    await expect(aiMessages.first()).toContainText(title);
+    await expect(aiMessages.first()).not.toContainText(`${title} (incomplete)`);
+  });
+
+  test('a reply the model had to stop early says it was cut off', async ({ page }) => {
+    // The test stand-in flags a reply as cut off when the question contains
+    // this marker (TEST_CUT_OFF_MARKER in lib/ai-test-substitute.ts).
+    await page.goto(`/chat?c=${newTestConversationId()}`);
+    const aiMessages = page
+      .getByRole('log', { name: 'Conversation' })
+      .locator('li[data-role="assistant"]');
+    const box = page.getByLabel('Message');
+
+    await box.fill('A very long answer please [test: cut off]');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(aiMessages).toHaveCount(1);
+    await expect(aiMessages.first()).toContainText('This answer was cut off');
+
+    // A normal reply gets no note.
+    await box.fill('A short answer please');
+    await page.getByRole('button', { name: 'Send' }).click();
+    await expect(aiMessages).toHaveCount(2);
+    await expect(aiMessages.nth(1)).not.toContainText('This answer was cut off');
+  });
 });
