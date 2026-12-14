@@ -101,6 +101,7 @@ export type Database = {
           similarity: number
           tags: string[]
           title: string
+          user_id: string
         }[]
       }
     }

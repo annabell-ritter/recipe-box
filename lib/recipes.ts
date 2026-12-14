@@ -625,11 +625,16 @@ export async function removeRecipePhoto(recipeId: string, photoId: string): Prom
  * match first; often the list is empty.
  */
 export async function findRelevantRecipes(searchText: string): Promise<MatchedRecipe[]> {
-  const { supabase } = await requireSignedIn();
+  const { supabase, userId } = await requireSignedIn();
 
   const embedding = await embedText(searchText);
   // match_recipes runs as the signed-in user (security invoker), so RLS
   // applies, and it also filters by auth.uid() itself.
+  // It MUST stay security invoker and keep its own auth.uid() filter. Like
+  // the other queries in this file, the app also checks the owner itself:
+  // recipes whose returned user_id is not the signed-in user are dropped
+  // below, in case a migration ever makes the function security definer or
+  // drops that filter.
   const { data, error } = await supabase.rpc("match_recipes", {
     query_embedding: JSON.stringify(embedding),
     match_count: CONTEXT_RECIPE_COUNT,
@@ -637,7 +642,16 @@ export async function findRelevantRecipes(searchText: string): Promise<MatchedRe
   });
 
   if (error) failed("search your recipes", error);
-  return (data ?? []).map((row) => ({
+
+  const rows = data ?? [];
+  const own = rows.filter((row) => row.user_id === userId);
+  if (own.length !== rows.length) {
+    // Should never happen. Log only the count, never recipe text or ids.
+    console.error("Chat recipe search returned recipes of another user; they were dropped", {
+      dropped: rows.length - own.length,
+    });
+  }
+  return own.map((row) => ({
     title: row.title,
     ingredients: row.ingredients,
     instructions: row.instructions,
