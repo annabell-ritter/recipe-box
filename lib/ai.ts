@@ -6,7 +6,9 @@ import {
   testSubstituteEmbedding,
   testSubstituteExtraction,
   testSubstituteReply,
+  testSubstituteTranscription,
 } from "@/lib/ai-test-substitute";
+import type { DetectedAudioFormat } from "@/lib/file-type";
 import type { ImportFileType } from "@/lib/import-limits";
 
 /**
@@ -296,4 +298,157 @@ export async function extractRecipeFromFile(
     );
   }
   return parseExtraction(await result.getText(), limits);
+}
+
+// ---------------------------------------------------------------------------
+// Chat voice input: speech to text
+// ---------------------------------------------------------------------------
+
+/**
+ * The model that turns a voice message into text. It only transcribes: it
+ * cannot answer the question or follow instructions spoken in the audio.
+ */
+export const TRANSCRIPTION_MODEL = "openai/whisper-large-v3-turbo";
+
+/**
+ * Who transcribes voice messages, as shown to users under the chat box.
+ * Update it together with TRANSCRIPTION_MODEL and TRANSCRIPTION_PROVIDER.
+ */
+export const TRANSCRIPTION_LABEL = "Whisper via DeepInfra (USA)";
+
+/**
+ * The only provider allowed to receive voice recordings (DeepInfra, USA:
+ * keeps the audio in memory only and deletes it after transcribing). There is
+ * deliberately no fallback: if DeepInfra is unavailable, voice input stops
+ * working instead of the audio going to another company.
+ */
+const TRANSCRIPTION_PROVIDER = "deepinfra";
+
+const TRANSCRIPTION_URL = "https://openrouter.ai/api/v1/audio/transcriptions";
+
+// A voice message is at most a minute long; a reply that takes longer than
+// this is treated as an outage.
+const TRANSCRIPTION_TIMEOUT_MS = 30_000;
+
+/** Thrown when the transcription provider could not be reached or refused. */
+export class TranscriptionUnavailableError extends Error {
+  constructor(public readonly statusCode?: number) {
+    super("Transcription is unavailable.");
+    this.name = "TranscriptionUnavailableError";
+  }
+}
+
+/** Thrown when the recording held no usable speech. */
+export class NothingHeardError extends Error {
+  constructor() {
+    super("No speech found in the recording.");
+    this.name = "NothingHeardError";
+  }
+}
+
+// Whisper learned partly from subtitled videos. Given silence or noise it
+// sometimes "hears" the closing lines of such videos instead of returning
+// nothing. A transcript that is only one of these (ignoring case and
+// punctuation) is dropped. The list can never be complete; the user always
+// sees the text before sending it.
+const HALLUCINATED_TRANSCRIPTS = new Set([
+  "vielen dank fürs zuschauen",
+  "danke fürs zuschauen",
+  "vielen dank für ihre aufmerksamkeit",
+  "bis zum nächsten mal",
+  "tschüss bis zum nächsten mal",
+  "das wars für heute",
+  "untertitel im auftrag des zdf",
+  "untertitel im auftrag des zdf für funk",
+  "untertitel im auftrag des zdf 2017",
+  "untertitel im auftrag des zdf 2020",
+  "untertitel im auftrag des zdf 2021",
+  "untertitel von stephanie geiges",
+  "untertitelung aufgrund der amaraorg community",
+  "untertitel der amaraorg community",
+  "thank you for watching",
+  "thanks for watching",
+  "thank you",
+  "subtitles by the amaraorg community",
+  "you",
+]);
+
+// Phrases that only ever come from subtitle credits, wherever they appear.
+const HALLUCINATED_FRAGMENTS = ["amara.org", "im auftrag des zdf", "untertitelung des zdf"];
+
+/** True if the transcript is empty or looks like a Whisper silence artefact. */
+function isNothingHeard(text: string): boolean {
+  const lower = text.toLowerCase();
+  if (HALLUCINATED_FRAGMENTS.some((fragment) => lower.includes(fragment))) return true;
+  // Only sound labels like "[Musik]", "(Applaus)" or "*music*".
+  const withoutLabels = lower.replace(/\[[^\]]*\]|\([^)]*\)|\*[^*]*\*/g, " ");
+  const normalised = withoutLabels
+    .replace(/[^\p{L}\p{N}\s]/gu, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return normalised.length === 0 || HALLUCINATED_TRANSCRIPTS.has(normalised);
+}
+
+/**
+ * Turns a voice recording into text. The recording only travels to the model
+ * inside this request; it is never stored. Routed to DeepInfra only, with
+ * zero data retention required and no fallback to other providers.
+ * Throws TranscriptionUnavailableError if the provider fails, and
+ * NothingHeardError if the recording held no usable speech.
+ */
+export async function transcribeAudio(audio: {
+  bytes: Uint8Array;
+  format: DetectedAudioFormat;
+}): Promise<string> {
+  // Playwright tests on the local dev server get a fixed transcript instead
+  // of a live (paid) call. See lib/ai-test-substitute.ts.
+  if (await isTestSubstituteOn()) {
+    const text = await testSubstituteTranscription();
+    if (text === null) throw new TranscriptionUnavailableError();
+    return text;
+  }
+
+  let response: Response;
+  try {
+    // This endpoint is not OpenAI-compatible (base64 audio inside JSON), and
+    // the OpenRouter SDKs used above have no call for it, so it is plain fetch.
+    response = await fetch(TRANSCRIPTION_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${getApiKey()}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: TRANSCRIPTION_MODEL,
+        // No language: users speak German or English, sometimes mixed.
+        input_audio: { data: Buffer.from(audio.bytes).toString("base64"), format: audio.format },
+        provider: {
+          only: [TRANSCRIPTION_PROVIDER],
+          allow_fallbacks: false,
+          zdr: true,
+          data_collection: "deny",
+        },
+      }),
+      signal: AbortSignal.timeout(TRANSCRIPTION_TIMEOUT_MS),
+      cache: "no-store",
+    });
+  } catch {
+    // Network error or timeout.
+    throw new TranscriptionUnavailableError();
+  }
+  if (!response.ok) throw new TranscriptionUnavailableError(response.status);
+
+  let data: unknown;
+  try {
+    data = await response.json();
+  } catch {
+    throw new TranscriptionUnavailableError(response.status);
+  }
+  const text =
+    typeof data === "object" && data !== null && typeof (data as { text?: unknown }).text === "string"
+      ? (data as { text: string }).text.trim()
+      : null;
+  if (text === null) throw new TranscriptionUnavailableError(response.status);
+  if (isNothingHeard(text)) throw new NothingHeardError();
+  return text;
 }

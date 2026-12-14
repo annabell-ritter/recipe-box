@@ -52,6 +52,8 @@ Built with Next.js and Supabase, deployed on Vercel.
 - **AI cooking chat:** ask questions about cooking, recipes or ingredients.
   Conversations are saved, follow-up questions work, and "New conversation"
   starts a fresh one.
+- **Voice input:** speak a question instead of typing it. The text appears in
+  the message box to check before sending; recordings are never stored.
 - **Private by design:** signed-out visitors cannot open any recipe or chat
   page, not even through a direct URL, and the database only ever returns a
   user's own rows.
@@ -100,7 +102,7 @@ served by the app itself.
 | --- | --- |
 | [Next.js](https://nextjs.org) (App Router) | Pages, server actions, server-side rendering |
 | [Supabase](https://supabase.com) | Authentication and Postgres database with Row Level Security |
-| [OpenRouter](https://openrouter.ai) | AI model calls for the chat (model set in `lib/ai.ts`) |
+| [OpenRouter](https://openrouter.ai) | AI model calls for the chat, recipe import and voice input (models set in `lib/ai.ts`) |
 | [Tailwind CSS](https://tailwindcss.com) + [shadcn/ui](https://ui.shadcn.com) | Styling and base UI components |
 | [Playwright](https://playwright.dev) | End-to-end tests |
 | [Vercel](https://vercel.com) | Hosting and deployments |
@@ -194,6 +196,13 @@ the app code could not return another user's data.
   remembers the last 20 messages of a conversation, and each account can send
   about 20 questions per 10 minutes and 200 per 24 hours. A spending limit on
   the OpenRouter API key is the hard cap on cost.
+- Voice input: the microphone button records up to 60 seconds in the browser.
+  The server transcribes it with Whisper (`openai/whisper-large-v3-turbo`) on
+  DeepInfra only, with zero data retention and no fallback provider, and the
+  text goes into the message box. It is never sent automatically, and the
+  recording is never stored. Your OpenRouter workspace must allow DeepInfra
+  for this model; if DeepInfra is unavailable, voice input is switched off
+  with a message and typing still works.
 
 ## Project structure
 
@@ -310,8 +319,9 @@ npm run test:e2e
 - Each test deletes the recipes and conversations it created, so the test
   account is empty again afterwards. Tests run one at a time because they
   share this account.
-- Chat tests never call OpenRouter. On the local dev server only, a test
-  cookie switches the model call to fixed test replies
+- Chat and voice input tests never call OpenRouter. Voice tests use Chromium's
+  fake microphone. On the local dev server only, a test cookie switches the
+  model calls to fixed test replies and transcripts
   (`lib/ai-test-substitute.ts`); this never works in a production build.
 
 ## Scripts
