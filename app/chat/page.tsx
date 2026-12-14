@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { redirect } from "next/navigation";
 import { Chat } from "@/components/chat";
 import { HeadingIcon } from "@/components/heading-icon";
-import { AI_MODEL_LABEL } from "@/lib/ai";
+import { AI_MODEL_LABEL, TRANSCRIPTION_LABEL } from "@/lib/ai";
 import { MESSAGE_MAX_LENGTH } from "@/lib/chat-limits";
 import { getConversation } from "@/lib/chats";
 import { NotSignedInError } from "@/lib/recipes";
@@ -40,6 +40,7 @@ async function SavedChat({ searchParams }: ChatPageProps) {
       initialDraft={draft}
       // Only the display name reaches the browser, never the API key.
       modelLabel={AI_MODEL_LABEL}
+      voiceLabel={TRANSCRIPTION_LABEL}
     />
   );
 }

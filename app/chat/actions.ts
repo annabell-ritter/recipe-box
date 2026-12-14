@@ -1,9 +1,16 @@
 "use server";
 
 import { getVerifiedUser } from "@/lib/auth";
-import { generateChatReply, type ChatMessage } from "@/lib/ai";
+import {
+  generateChatReply,
+  NothingHeardError,
+  transcribeAudio,
+  TranscriptionUnavailableError,
+  type ChatMessage,
+} from "@/lib/ai";
 import { isTestSubstituteOn } from "@/lib/ai-test-substitute";
 import { HISTORY_LIMIT, MESSAGE_MAX_LENGTH } from "@/lib/chat-limits";
+import { detectAudioFormat } from "@/lib/file-type";
 import {
   getQuestionTimesSince,
   getRecentMessages,
@@ -11,6 +18,12 @@ import {
   saveExchange,
 } from "@/lib/chats";
 import { RECIPE_TAG_LABELS, RECIPE_TAGS } from "@/lib/recipe-tags";
+import {
+  VOICE_MAX_BYTES,
+  VOICE_NOTHING_HEARD_MESSAGE,
+  VOICE_TOO_LARGE_MESSAGE,
+  VOICE_UNAVAILABLE_MESSAGE,
+} from "@/lib/voice-limits";
 import {
   embedMissingRecipes,
   findRelevantRecipes,
@@ -300,5 +313,89 @@ export async function sendChatMessage(
     return { ok: true, reply, saved: true };
   } catch {
     return { ok: true, reply, saved: false };
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Voice input: recording -> text in the message box (never sent from here)
+// ---------------------------------------------------------------------------
+
+export type TranscribeResult = { ok: true; text: string } | { ok: false; error: string };
+
+// Soft per-user voice limit. Recordings are never stored, so there is nothing
+// in the database to count from (the chat limits above count saved questions
+// and cannot cover this); the counter lives in the memory of one server
+// instance. On Vercel each instance has its own counter and it resets
+// whenever an instance restarts, so it only slows down heavy use. The
+// OpenRouter spending limit on the API key is the hard cap on cost.
+const VOICE_WINDOW_MS = 10 * 60 * 1000;
+const VOICE_WINDOW_LIMIT = 20;
+const voiceTimes = new Map<string, number[]>();
+
+function recentVoiceMessages(userId: string): number[] {
+  const since = Date.now() - VOICE_WINDOW_MS;
+  return (voiceTimes.get(userId) ?? []).filter((t) => t > since);
+}
+
+/** Counts a recording that reached the model and got an answer. */
+function recordVoiceMessage(userId: string) {
+  voiceTimes.set(userId, [...recentVoiceMessages(userId), Date.now()]);
+}
+
+/**
+ * Turns a voice recording into text for the chat's message box. Nothing is
+ * saved and nothing is sent to the chat: the user reviews the text and sends
+ * it like a typed message. The recording stays in memory for this request
+ * only and goes to the transcription model through lib/ai.ts.
+ */
+export async function transcribeVoiceMessage(formData: FormData): Promise<TranscribeResult> {
+  // getUser, not getClaims: transcribing calls a paid AI model without
+  // touching the database, so a logged-out session must not pass this check.
+  const user = await getVerifiedUser();
+  if (!user) {
+    return { ok: false, error: "Your session has ended. Please log in again." };
+  }
+
+  // Checked before the recording is read, so a user over the limit cannot
+  // make the server do that work either. Test runs (fake AI, local dev
+  // server only) do not count towards the limit.
+  const countsTowardsLimit = !(await isTestSubstituteOn());
+  if (countsTowardsLimit && recentVoiceMessages(user.id).length >= VOICE_WINDOW_LIMIT) {
+    return {
+      ok: false,
+      error: "You have sent a lot of voice messages in the last few minutes. Please wait a bit or type your message.",
+    };
+  }
+
+  const file = formData.get("audio");
+  if (!(file instanceof File) || file.size === 0) {
+    return { ok: false, error: VOICE_NOTHING_HEARD_MESSAGE };
+  }
+  if (file.size > VOICE_MAX_BYTES) {
+    return { ok: false, error: VOICE_TOO_LARGE_MESSAGE };
+  }
+
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const format = detectAudioFormat(bytes);
+  if (!format) {
+    return { ok: false, error: "This recording could not be read. Please try again or type your message." };
+  }
+
+  try {
+    const text = await transcribeAudio({ bytes, format });
+    if (countsTowardsLimit) recordVoiceMessage(user.id);
+    // The text goes into the message box, which takes at most this much.
+    return { ok: true, text: text.slice(0, MESSAGE_MAX_LENGTH) };
+  } catch (error) {
+    // Only answers from the model count; outages do not.
+    if (error instanceof NothingHeardError) {
+      if (countsTowardsLimit) recordVoiceMessage(user.id);
+      return { ok: false, error: VOICE_NOTHING_HEARD_MESSAGE };
+    }
+    // Log only the error type and status code, never the recording or request.
+    const status =
+      error instanceof TranscriptionUnavailableError ? error.statusCode : undefined;
+    console.error("Voice transcription failed", { name: (error as Error)?.name, status });
+    return { ok: false, error: VOICE_UNAVAILABLE_MESSAGE };
   }
 }

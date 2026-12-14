@@ -40,6 +40,8 @@ have, substitutions, or techniques) and can follow up on earlier answers.
   - GPT-5 mini (OpenAI) writes the answers (`AI_MODEL`).
   - `openai/text-embedding-3-small` turns recipes and questions into
     embeddings for the search (`EMBEDDING_MODEL`).
+  - `openai/whisper-large-v3-turbo` turns voice messages into text
+    (`TRANSCRIPTION_MODEL`), see "Voice input" below.
   - A line under the message box tells users which model answers and that
     their saved recipes are used.
 - **Conversations are saved per user** in the `chat_messages` table, so they
@@ -50,6 +52,49 @@ have, substitutions, or techniques) and can follow up on earlier answers.
   day, to keep costs under control. Messages can only be deleted once they
   are older than 24 hours, so the limits cannot be reset by deleting history.
   The OpenRouter spending limit on the API key is the hard cap on cost.
+
+## Voice input
+
+A microphone button next to Send in the chat lets users speak a question
+instead of typing it (German, English or mixed).
+
+- **Recording (browser, `components/voice-input-button.tsx`).** The browser
+  records with `MediaRecorder` (WebM in Chrome/Edge, Ogg in Firefox, MP4 in
+  Safari) and stops after 60 seconds. Recordings under one second, or that
+  never get loud enough to contain speech (a loudness check while
+  recording), are not sent: that saves a paid call and avoids Whisper making
+  up text from silence. The microphone needs `microphone=(self)` in the
+  Permissions-Policy header (`next.config.ts`); other origins stay blocked.
+- **Transcribing (server).** The recording goes to the server action
+  `transcribeVoiceMessage()` in `app/chat/actions.ts`. It checks the session
+  with `getVerifiedUser()`, applies a soft per-user limit (20 recordings per
+  10 minutes, in server memory, like the import), accepts at most 3 MB, and
+  checks the real audio format from the first bytes (`detectAudioFormat()`
+  in `lib/file-type.ts`). Then `transcribeAudio()` in `lib/ai.ts` sends it to
+  OpenRouter's `/audio/transcriptions` endpoint with plain `fetch` (the
+  endpoint takes base64 audio inside JSON and is not OpenAI-compatible).
+- **DeepInfra only.** The request allows only the provider DeepInfra (USA),
+  with fallbacks off and zero data retention required. If DeepInfra is down,
+  voice input stops working ("Voice input isn't available right now") instead
+  of the audio going to another company. The browser keeps that one failed
+  recording so the user can press retry; nothing else keeps it. The
+  OpenRouter workspace guardrail must allow DeepInfra for this model.
+- **Made-up text.** Whisper sometimes "hears" subtitle credits in silence or
+  noise ("Vielen Dank fürs Zuschauen", "Untertitel im Auftrag des ZDF",
+  "Thank you"). `transcribeAudio()` drops transcripts that are only such a
+  phrase or only sound labels like "[Musik]", and the user sees "Didn't catch
+  that". The list can never be complete.
+- **Never sent automatically.** The transcript is added to the message box
+  after anything already typed. The user checks it and presses Send, and
+  from there it is a normal chat message (and counts towards the chat
+  limits).
+- **Never stored.** Recordings are not saved in Supabase Storage or the
+  database. They exist only in server memory for that one request and are
+  sent to OpenRouter and DeepInfra to be transcribed. The line under the
+  message box says so (`TRANSCRIPTION_LABEL`).
+- **Tests** (`tests/chat-voice.spec.ts`) use Chromium's fake microphone and a
+  fixed test transcript from `lib/ai-test-substitute.ts`; the cookie
+  `e2e-voice-unavailable` makes the fake act like a DeepInfra outage.
 
 ## Recipe reading view
 
@@ -149,20 +194,23 @@ from the import: import files are still never stored.
 - `lib/photo-processing.ts`: removes photo metadata on the server (sharp).
 - `lib/photo-limits.ts`, `lib/prepare-image.ts`, `lib/file-type.ts`: photo
   limits, browser-side image shrinking, and file type detection from the
-  first bytes.
-- `lib/ai.ts`: all AI model calls (chat answers, recipe import, embeddings)
-  and the model names (server-only).
-- `lib/ai-test-substitute.ts`: the fake AI answers and embeddings the tests
-  use, so no test makes a paid call (local dev server only).
+  first bytes (photos, PDFs and voice recordings).
+- `lib/voice-limits.ts` and `components/voice-input-button.tsx`: voice input
+  limits and messages, and the microphone button.
+- `lib/ai.ts`: all AI model calls (chat answers, recipe import, embeddings,
+  voice transcription) and the model names (server-only).
+- `lib/ai-test-substitute.ts`: the fake AI answers, embeddings and voice
+  transcripts the tests use, so no test makes a paid call (local dev server
+  only).
 - `lib/auth.ts` and `proxy.ts`: server-side sign-in checks and redirects.
   `getVerifiedUser()` asks Supabase whether the session is still valid; the
-  import and photo upload use it. `getOptionalUser()` and `requireUser()`
+  chat, voice input, import and photo upload use it. `getOptionalUser()` and `requireUser()`
   only check the token locally.
 - `supabase/migrations/`: database schema and RLS policies.
 - `tests/`: Playwright end-to-end tests. Controls that update the screen
   before the server has saved (such as the favourite heart) need the test to
   wait for the server action's response before loading another page; see
-  `toggleHeart()` in `tests/recipe-favourites.spec.ts`.
+  `toggleHeart()` in `tests/helpers.ts`.
 
 See `README.md` for setup and how the app works, and `CLAUDE.md` for the
 project rules (auth, data access, security and workflow).

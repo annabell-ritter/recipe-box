@@ -6,6 +6,7 @@ import { MessageCircle, Plus, SendHorizontal } from "lucide-react";
 import { HeadingIcon } from "@/components/heading-icon";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { VoiceInputButton } from "@/components/voice-input-button";
 import { sendChatMessage } from "@/app/chat/actions";
 import { HISTORY_LIMIT, MESSAGE_MAX_LENGTH } from "@/lib/chat-limits";
 import { linkedRecipeTags, RECIPE_TAG_LINK_PATTERN, recipesHref } from "@/lib/recipe-tags";
@@ -63,6 +64,8 @@ type ChatProps = {
   initialDraft?: string;
   /** Which AI model answers, shown under the message box for transparency. */
   modelLabel: string;
+  /** Who transcribes voice messages, shown under the message box. */
+  voiceLabel: string;
 };
 
 export function Chat({
@@ -70,6 +73,7 @@ export function Chat({
   initialMessages,
   initialDraft = "",
   modelLabel,
+  voiceLabel,
 }: ChatProps) {
   // Each send passes only the new question. The server loads the earlier
   // messages from Supabase itself (so the AI can follow up on them), saves
@@ -123,6 +127,23 @@ export function Chat({
         setMessages(messages);
         setDraft(text);
         setError(result.error);
+      }
+    });
+  }
+
+  /**
+   * Puts a voice message's text into the message box, after anything already
+   * typed. It is never sent automatically: the user checks it and presses Send.
+   */
+  function insertTranscript(text: string) {
+    setDraft((current) =>
+      (current.trim() ? `${current.trimEnd()} ${text}` : text).slice(0, MESSAGE_MAX_LENGTH),
+    );
+    requestAnimationFrame(() => {
+      const box = messageBoxRef.current;
+      if (box) {
+        box.focus();
+        box.setSelectionRange(box.value.length, box.value.length);
       }
     });
   }
@@ -255,6 +276,7 @@ export function Chat({
           aria-describedby="chat-model-info"
           className="min-h-10 flex-1 resize-none border-0 bg-transparent shadow-none focus-visible:border-0 focus-visible:ring-0"
         />
+        <VoiceInputButton onTranscript={insertTranscript} onError={setError} />
         <Button
           type="submit"
           size="icon"
@@ -267,7 +289,8 @@ export function Chat({
       </form>
       <p id="chat-model-info" className="-mt-2 text-center text-xs text-muted-foreground">
         Answers by {modelLabel} via OpenRouter, using your saved recipes where they fit. AI can
-        make mistakes, so check important details.
+        make mistakes, so check important details. Voice messages are transcribed by {voiceLabel}{" "}
+        and never stored.
       </p>
     </div>
   );

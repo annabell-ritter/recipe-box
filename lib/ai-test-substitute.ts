@@ -86,3 +86,22 @@ export function testSubstituteExtraction(): ExtractedRecipe {
     instructions: "1. Äpfel schneiden.\n2. Teig rühren.\n3. 40 Minuten backen.",
   };
 }
+
+/** The fixed text the chat's voice input gets instead of a transcription. */
+export const TEST_TRANSCRIPT = "Test transcript: Wie lange backe ich das Banana Bread?";
+
+/**
+ * Set together with TEST_SUBSTITUTE_COOKIE, this makes the fake transcription
+ * act as if the transcription provider were down, so a test can check what
+ * the user sees then.
+ */
+export const TEST_VOICE_UNAVAILABLE_COOKIE = "e2e-voice-unavailable";
+
+/**
+ * The fixed transcript, or null when the test asked for the provider to be
+ * unavailable (the caller then fails the same way a real outage does).
+ */
+export async function testSubstituteTranscription(): Promise<string | null> {
+  const store = await cookies();
+  return store.get(TEST_VOICE_UNAVAILABLE_COOKIE)?.value === "1" ? null : TEST_TRANSCRIPT;
+}

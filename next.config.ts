@@ -30,7 +30,9 @@ const securityHeaders = [
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
   {
     key: "Permissions-Policy",
-    value: "camera=(), microphone=(), geolocation=(), browsing-topics=()",
+    // The microphone is allowed for the app's own pages only (voice input in
+    // the chat); every other origin, including embedded frames, stays blocked.
+    value: "camera=(), microphone=(self), geolocation=(), browsing-topics=()",
   },
 ];
 
@@ -38,7 +40,8 @@ const nextConfig: NextConfig = {
   cacheComponents: true,
   experimental: {
     // Recipe import uploads a photo or PDF (at most 4 MB, see
-    // lib/import-limits.ts) through a server action. The extra 0.4 MB covers
+    // lib/import-limits.ts) through a server action; chat voice messages are
+    // smaller (lib/voice-limits.ts). The extra 0.4 MB covers
     // the form encoding and still stays under Vercel's 4.5 MB request limit.
     serverActions: { bodySizeLimit: "4.4mb" },
     agentUpgrade: "security",
