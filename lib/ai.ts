@@ -72,6 +72,12 @@ export async function generateText(
   return result.getText();
 }
 
+export type ChatReply = {
+  text: string;
+  /** True when the model stopped early (e.g. it reached maxOutputTokens). */
+  cutOff: boolean;
+};
+
 /**
  * Send the given messages (recent history plus the new question) to the
  * configured model and return its next reply. Passing the earlier messages
@@ -81,7 +87,7 @@ export async function generateText(
 export async function generateChatReply(
   messages: ChatMessage[],
   options: { instructions?: string; maxOutputTokens?: number } = {},
-): Promise<string> {
+): Promise<ChatReply> {
   // Playwright tests on the local dev server get a fixed reply instead of a
   // live (paid) call. See lib/ai-test-substitute.ts for when this applies.
   if (await isTestSubstituteOn()) return testSubstituteReply(messages, options.instructions);
@@ -94,7 +100,8 @@ export async function generateChatReply(
     instructions: options.instructions,
     maxOutputTokens: options.maxOutputTokens,
   });
-  return result.getText();
+  const response = await result.getResponse();
+  return { text: await result.getText(), cutOff: response.status === "incomplete" };
 }
 
 // ---------------------------------------------------------------------------
