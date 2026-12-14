@@ -37,6 +37,9 @@ export function RecipeForm({ action, submitLabel, initialValues, photos }: Recip
   const [instructions, setInstructions] = useState(initialValues?.instructions ?? "");
   // Controlled like the text fields, so the ticks survive a failed save.
   const [tags, setTags] = useState<RecipeTag[]>(initialValues?.tags ?? []);
+  // The result whose title the user has changed since: the "title already
+  // used" message disappears as soon as they type a new title.
+  const [titleEditedSince, setTitleEditedSince] = useState<RecipeFormState | null>(null);
 
   function toggleTag(tag: RecipeTag, on: boolean) {
     setTags((current) =>
@@ -45,6 +48,8 @@ export function RecipeForm({ action, submitLabel, initialValues, photos }: Recip
   }
 
   const errors = state.fieldErrors ?? {};
+  const duplicateTitle = titleEditedSince !== state ? state.duplicateTitle : undefined;
+  const titleInvalid = Boolean(errors.title || duplicateTitle);
 
   return (
     <form
@@ -64,16 +69,40 @@ export function RecipeForm({ action, submitLabel, initialValues, photos }: Recip
           id="title"
           name="title"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            setTitleEditedSince(state);
+          }}
           maxLength={TITLE_MAX_LENGTH}
           aria-required="true"
-          aria-invalid={errors.title ? true : undefined}
-          aria-describedby={errors.title ? "title-error" : undefined}
+          aria-invalid={titleInvalid ? true : undefined}
+          aria-describedby={titleInvalid ? "title-error" : undefined}
         />
-        {errors.title && (
+        {errors.title ? (
           <p id="title-error" role="alert" className="text-sm text-destructive">
             {errors.title}
           </p>
+        ) : (
+          duplicateTitle && (
+            <p id="title-error" role="alert" className="text-sm text-destructive">
+              {duplicateTitle.of ? (
+                <>
+                  You already have a recipe called &ldquo;{duplicateTitle.of.title}&rdquo; (
+                  <Link
+                    href={`/recipes/${duplicateTitle.of.id}`}
+                    target="_blank"
+                    rel="noopener"
+                    className="font-medium underline underline-offset-4"
+                  >
+                    open it in a new tab
+                  </Link>
+                  ). Please choose a different title.
+                </>
+              ) : (
+                "You already have a recipe with this title. Please choose a different title."
+              )}
+            </p>
+          )
         )}
       </div>
 

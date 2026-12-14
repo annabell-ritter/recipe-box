@@ -43,6 +43,11 @@ import {
 export type RecipeFormState = {
   fieldErrors?: RecipeFieldErrors;
   formError?: string;
+  /**
+   * Another of the user's recipes has this title, so nothing was saved.
+   * `of` is null if that recipe could not be looked up.
+   */
+  duplicateTitle?: { of: { id: string; title: string } | null };
 };
 
 /** Reads only the recipe fields and tags; anything else in the form is ignored. */
@@ -67,6 +72,7 @@ async function runOrRedirectToLogin<T>(work: () => Promise<T>): Promise<T> {
 
 function toFormState(result: Exclude<SaveRecipeResult, { ok: true }>): RecipeFormState {
   if ("fieldErrors" in result) return { fieldErrors: result.fieldErrors };
+  if ("duplicateOf" in result) return { duplicateTitle: { of: result.duplicateOf } };
   return { formError: "This recipe could not be found." };
 }
 
