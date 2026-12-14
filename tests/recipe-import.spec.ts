@@ -71,6 +71,26 @@ test.describe('recipe import with a fixed test result', () => {
     await expect(recipeItem(page, title)).toBeVisible();
   });
 
+  test('shows that the AI is reading while the import runs', async ({ page }) => {
+    // Holds the import's server action until the progress has been checked;
+    // the fixed test result would otherwise arrive too fast to see it.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/recipes/import', async (route) => {
+      if (route.request().headers()['next-action']) await held;
+      await route.fallback();
+    });
+
+    await importFile(page, fixture('recipe.pdf'));
+    const status = page.getByRole('status').filter({ hasText: 'AI is reading your recipe…' });
+    await expect(status).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Reading your recipe…' })).toBeDisabled();
+
+    release();
+    await expect(page.getByLabel('Title')).toHaveValue(FAKE_TITLE);
+    await expect(status).toHaveCount(0);
+  });
+
   test('import a PDF fills in the form', async ({ page }) => {
     await importFile(page, fixture('recipe.pdf'));
     await expect(page.getByLabel('Title')).toHaveValue(FAKE_TITLE);
