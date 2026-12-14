@@ -14,7 +14,7 @@ async function EditRecipe({ params }: { params: Promise<{ id: string }> }) {
   try {
     recipe = await getRecipe(id);
   } catch (error) {
-    if (error instanceof NotSignedInError) redirect("/auth/login");
+    if (error instanceof NotSignedInError) redirect("/auth/signout");
     throw error;
   }
 

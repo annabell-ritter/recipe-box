@@ -27,7 +27,7 @@ async function SavedChat({ searchParams }: ChatPageProps) {
       draft ? crypto.randomUUID() : typeof c === "string" ? c : undefined,
     );
   } catch (error) {
-    if (error instanceof NotSignedInError) redirect("/auth/login");
+    if (error instanceof NotSignedInError) redirect("/auth/signout");
     throw error;
   }
 

@@ -15,7 +15,7 @@ async function FavouriteRecipes() {
   try {
     recipes = await listRecipes({ favouritesOnly: true });
   } catch (error) {
-    if (error instanceof NotSignedInError) redirect("/auth/login");
+    if (error instanceof NotSignedInError) redirect("/auth/signout");
     throw error;
   }
 

@@ -60,7 +60,7 @@ async function runOrRedirectToLogin<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof NotSignedInError) redirect("/auth/login");
+    if (error instanceof NotSignedInError) redirect("/auth/signout");
     throw error;
   }
 }
@@ -157,7 +157,7 @@ export async function uploadRecipePhotoAction(
   // getUser, not getClaims: the photo is processed on the server before the
   // data handler checks the user again, so a logged-out session must not pass.
   const user = await getVerifiedUser();
-  if (!user) redirect("/auth/login");
+  if (!user) redirect("/auth/signout");
 
   const file = formData.get("photo");
   if (!(file instanceof File) || file.size === 0) {
@@ -196,7 +196,7 @@ export async function uploadRecipePhotoAction(
   try {
     result = await addRecipePhoto(recipeId, cleaned);
   } catch (error) {
-    if (error instanceof NotSignedInError) redirect("/auth/login");
+    if (error instanceof NotSignedInError) redirect("/auth/signout");
     return { error: "The photo could not be saved. Please try again." };
   }
   if (!result.ok) {
@@ -218,7 +218,7 @@ export async function removeRecipePhotoAction(
   try {
     removed = await removeRecipePhoto(recipeId, photoId);
   } catch (error) {
-    if (error instanceof NotSignedInError) redirect("/auth/login");
+    if (error instanceof NotSignedInError) redirect("/auth/signout");
     return { error: "The photo could not be removed. Please try again." };
   }
   if (!removed) return { error: "This photo could not be found. Please reload the page." };
@@ -267,7 +267,7 @@ export async function importRecipeAction(formData: FormData): Promise<ImportReci
   // getUser, not getClaims: the import calls the paid AI model without
   // touching the database, so a logged-out session must not pass this check.
   const user = await getVerifiedUser();
-  if (!user) redirect("/auth/login");
+  if (!user) redirect("/auth/signout");
 
   // The limit is checked before the file is read or re-encoded, so a user
   // over the limit cannot make the server do that work either.
