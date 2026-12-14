@@ -22,7 +22,12 @@ import {
 } from "@/lib/import-limits";
 import { prepareImageForUpload } from "@/lib/prepare-image";
 
-export function RecipeImport() {
+type RecipeImportProps = {
+  /** Which AI model reads the file, shown before upload for transparency. */
+  modelLabel: string;
+};
+
+export function RecipeImport({ modelLabel }: RecipeImportProps) {
   const [result, setResult] = useState<ImportRecipeState>({});
   const [isPending, startTransition] = useTransition();
 
@@ -89,9 +94,10 @@ export function RecipeImport() {
           aria-describedby="file-hint"
         />
         <p id="file-hint" className="text-sm text-muted-foreground">
-          JPG, PNG, WebP or PDF, up to {IMPORT_MAX_MB} MB. German and English recipes work. The file is
-          only read, never stored. Photo location and camera details are removed first; PDFs are sent
-          as they are.
+          JPG, PNG, WebP or PDF, up to {IMPORT_MAX_MB} MB. German and English recipes work. The recipe
+          is read by {modelLabel}, an AI model, via OpenRouter. AI can make mistakes, so check the
+          result before saving. The file is never stored. Photo location and camera details are removed first; PDFs
+          are sent as they are.
         </p>
       </div>
 

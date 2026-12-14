@@ -65,6 +65,9 @@ test.describe('chat with fixed test replies', () => {
     const { box, sendButton, newButton, messages, aiMessages } = chat(page);
     await expect(messages).toHaveCount(0);
 
+    // The heading says the assistant is AI, on every screen size.
+    await expect(page.getByRole('main').getByText('Your AI cooking assistant.')).toBeVisible();
+
     // The chat says which AI model answers, right under the message box.
     await expect(box).toHaveAccessibleDescription(
       /^Answers by .+ via OpenRouter, using your saved recipes where they fit\./,

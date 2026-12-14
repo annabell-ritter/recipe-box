@@ -168,8 +168,8 @@ export function Chat({
           <HeadingIcon variant="chat" />
           <div>
             <h1 className="text-2xl leading-tight sm:text-3xl">Chat</h1>
-            <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
-              Your cooking assistant.
+            <p className="mt-1 text-sm text-muted-foreground">
+              Your AI cooking assistant.
             </p>
           </div>
         </div>

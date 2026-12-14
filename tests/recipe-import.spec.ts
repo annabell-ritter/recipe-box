@@ -47,6 +47,13 @@ test.describe('recipe import with a fixed test result', () => {
     await deleteRecipesViaUi(page, createdTitles);
   });
 
+  test('the upload step says the file is read by AI before anything is sent', async ({ page }) => {
+    await page.goto('/recipes/import');
+    await expect(page.getByLabel('Photo or PDF of a recipe')).toHaveAccessibleDescription(
+      /read by .+, an AI model, via OpenRouter\. AI can make mistakes/,
+    );
+  });
+
   test('import a photo, review the result, and save it', async ({ page }) => {
     await importFile(page, fixture('recipe.png'));
 
