@@ -72,6 +72,11 @@ export default {
           "25%": { transform: "rotate(-10deg)" },
           "75%": { transform: "rotate(10deg)" },
         },
+        // The import's moving progress bar: a 40%-wide bar sliding across.
+        "progress-slide": {
+          "0%": { transform: "translateX(-100%)" },
+          "100%": { transform: "translateX(250%)" },
+        },
         heartbeat: {
           "0%, 50%, 100%": { transform: "scale(1)" },
           "20%": { transform: "scale(1.2)" },
@@ -85,6 +90,7 @@ export default {
         "steam-once": "steam-in 1s ease-out 200ms both",
         "twinkle-once": "twinkle 1.2s ease-in-out 200ms",
         "wiggle-once": "wiggle 0.6s ease-in-out 200ms",
+        "progress-slide": "progress-slide 1.4s ease-in-out infinite",
         heartbeat: "heartbeat 1.2s ease-in-out infinite",
         "heartbeat-once": "heartbeat 1.2s ease-in-out 200ms",
       },

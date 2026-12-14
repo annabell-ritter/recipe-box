@@ -163,19 +163,23 @@ export function Chat({
 
   return (
     <div className="flex h-[calc(100dvh-8rem)] flex-col gap-4 sm:h-[calc(100dvh-9rem)]">
-      <div className="flex items-center justify-between gap-3 sm:gap-4">
+      {/* Phone: the subtitle wraps, so the button sits at the top, level with
+          the "Chat" line (mt-1 centres the 36px button on the 44px icon row,
+          the same as the recipe list's "Import" button). Wider screens:
+          centred on the whole heading block. */}
+      <div className="flex items-start justify-between gap-3 sm:items-center sm:gap-4">
         <div className="group flex min-w-0 items-center gap-3">
           <HeadingIcon variant="chat" />
           <div>
             <h1 className="text-2xl leading-tight sm:text-3xl">Chat</h1>
-            <p className="mt-1 hidden text-sm text-muted-foreground sm:block">
-              Your cooking assistant.
+            <p className="mt-1 text-sm text-muted-foreground">
+              Your AI cooking assistant.
             </p>
           </div>
         </div>
         <Button
           type="button"
-          className="shrink-0 px-3 sm:px-4"
+          className="mt-1 shrink-0 px-3 sm:mt-0 sm:px-4"
           onClick={startNewConversation}
           disabled={isPending || messages.length === 0}
         >

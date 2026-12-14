@@ -1,6 +1,7 @@
 import { BackLink } from "@/components/back-link";
 import { HeadingIcon } from "@/components/heading-icon";
 import { RecipeImport } from "@/components/recipe-import";
+import { AI_MODEL_LABEL } from "@/lib/ai";
 
 // Protected by app/recipes/layout.tsx (server-side user check) and the proxy.
 export default function ImportRecipePage() {
@@ -13,7 +14,8 @@ export default function ImportRecipePage() {
           <h1 className="text-2xl leading-tight sm:text-3xl">Import a recipe</h1>
         </div>
       </div>
-      <RecipeImport />
+      {/* Only the display name reaches the browser, never the API key. */}
+      <RecipeImport modelLabel={AI_MODEL_LABEL} />
     </div>
   );
 }
