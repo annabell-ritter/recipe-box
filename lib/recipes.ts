@@ -85,7 +85,12 @@ export type RecipeFieldErrors = Partial<
 export type SaveRecipeResult =
   | { ok: true; recipe: Recipe }
   | { ok: false; fieldErrors: RecipeFieldErrors }
-  | { ok: false; notFound: true };
+  | { ok: false; notFound: true }
+  /**
+   * Another of the user's recipes already has this title; nothing was saved.
+   * null if the database rule caught it but that recipe could not be found.
+   */
+  | { ok: false; duplicateOf: { id: string; title: string } | null };
 
 /** A recipe from the user's collection, passed to the chat as context. */
 export type ContextRecipe = {
@@ -458,12 +463,64 @@ export async function getRecipe(id: string): Promise<RecipeWithPhotos | null> {
   return { ...toRecipe(data), photos: await signedPhotos(supabase, paths) };
 }
 
-/** Creates a recipe owned by the signed-in user. */
+/**
+ * A title as the unique-title rule compares it: whitespace runs become one
+ * space, trimmed, lower case. Mirrors the index recipes_unique_title_per_user
+ * (migration 20261214191947_unique_recipe_titles.sql): keep both in step.
+ */
+function normalisedTitle(title: string): string {
+  return title.replace(/\s+/g, " ").trim().toLowerCase();
+}
+
+/** Postgres error code for a broken unique rule (recipes_unique_title_per_user). */
+const UNIQUE_VIOLATION = "23505";
+
+/**
+ * Another of the user's recipes with the same title (see normalisedTitle),
+ * or null. `ownId` is the recipe being edited, which never counts.
+ *
+ * The database finds candidates with a case-insensitive regular expression
+ * (each word escaped, any whitespace between words), and the exact
+ * comparison happens here. Characters other than letters, digits and
+ * whitespace are escaped with a backslash, which makes them literal.
+ */
+async function recipeWithSameTitle(
+  supabase: ServerClient,
+  userId: string,
+  title: string,
+  ownId?: string,
+): Promise<{ id: string; title: string } | null> {
+  const words = normalisedTitle(title)
+    .split(" ")
+    .map((word) => word.replace(/[^\p{L}\p{N}]/gu, (char) => `\\${char}`));
+  const pattern = `^\\s*${words.join("\\s+")}\\s*$`;
+
+  let query = supabase
+    .from("recipes")
+    .select("id, title")
+    .eq("user_id", userId)
+    .filter("title", "imatch", pattern);
+  if (ownId) query = query.neq("id", ownId);
+  const { data, error } = await query.limit(10);
+
+  if (error) failed("check your recipe titles", error);
+  const wanted = normalisedTitle(title);
+  return (data ?? []).find((row) => normalisedTitle(row.title) === wanted) ?? null;
+}
+
+/**
+ * Creates a recipe owned by the signed-in user. If they already have a
+ * recipe with the same title, nothing is saved and that recipe is returned
+ * as `duplicateOf` (also enforced by the database, see recipeWithSameTitle).
+ */
 export async function createRecipe(input: RecipeInput): Promise<SaveRecipeResult> {
   const { supabase, userId } = await requireSignedIn();
 
   const validated = validateInput(input);
   if (!validated.ok) return validated;
+
+  const existing = await recipeWithSameTitle(supabase, userId, validated.values.title);
+  if (existing) return { ok: false, duplicateOf: existing };
 
   // user_id is deliberately not sent: the database default (auth.uid())
   // sets it, and the insert policy rejects any other value.
@@ -473,12 +530,22 @@ export async function createRecipe(input: RecipeInput): Promise<SaveRecipeResult
     .select(DETAIL_COLUMNS)
     .single();
 
+  // The check above passed but the database refused the title (e.g. two
+  // saves at the same moment): report it like the check would have.
+  if (error?.code === UNIQUE_VIOLATION) {
+    const duplicate = await recipeWithSameTitle(supabase, userId, validated.values.title);
+    return { ok: false, duplicateOf: duplicate };
+  }
   if (error || !data) failed("save your recipe", error);
   await storeEmbedding(supabase, userId, data.id, validated.values);
   return { ok: true, recipe: toRecipe(data) };
 }
 
-/** Updates one of the signed-in user's recipes. */
+/**
+ * Updates one of the signed-in user's recipes. Like createRecipe, it refuses
+ * a title that another of their recipes already has (`duplicateOf`). Keeping
+ * the recipe's own title, or changing only its case, is fine.
+ */
 export async function updateRecipe(
   id: string,
   input: RecipeInput,
@@ -488,6 +555,9 @@ export async function updateRecipe(
 
   const validated = validateInput(input);
   if (!validated.ok) return validated;
+
+  const existing = await recipeWithSameTitle(supabase, userId, validated.values.title, id);
+  if (existing) return { ok: false, duplicateOf: existing };
 
   // The old embedding describes the old text, so it is cleared in the same
   // update and then replaced. If the new one cannot be made, the recipe is
@@ -500,6 +570,10 @@ export async function updateRecipe(
     .select(DETAIL_COLUMNS)
     .maybeSingle();
 
+  if (error?.code === UNIQUE_VIOLATION) {
+    const duplicate = await recipeWithSameTitle(supabase, userId, validated.values.title, id);
+    return { ok: false, duplicateOf: duplicate };
+  }
   if (error) failed("update your recipe", error);
   if (!data) return { ok: false, notFound: true };
   await storeEmbedding(supabase, userId, data.id, validated.values);
