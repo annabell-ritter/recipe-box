@@ -23,7 +23,7 @@ async function UserRecipes({ search, tags }: { search: string; tags: RecipeTag[]
   try {
     recipes = await listRecipes({ search, tags });
   } catch (error) {
-    if (error instanceof NotSignedInError) redirect("/auth/login");
+    if (error instanceof NotSignedInError) redirect("/auth/signout");
     throw error;
   }
 
