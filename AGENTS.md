@@ -181,8 +181,11 @@ and stored in the private Storage bucket `recipe-photos` at
 `lib/recipes.ts` uses the bucket (lint rule). Photos are shown through signed
 URLs that last one hour. The database only accepts photo paths in the
 recipe's own folder (check on `recipes.photo_paths`), and `lib/recipes.ts`
-ignores any other path before it signs or removes a file. This is separate
-from the import: import files are still never stored.
+ignores any other path before it signs or removes a file. The limit of 5 is
+also enforced in Storage itself: the upload policy refuses a file once the
+recipe's folder holds 5 (`private.recipe_photo_file_count()`), so a direct
+Storage API call cannot go past it. This is separate from the import: import
+files are still never stored.
 
 ## Where things are
 
@@ -204,7 +207,8 @@ from the import: import files are still never stored.
   only).
 - `lib/auth.ts` and `proxy.ts`: server-side sign-in checks and redirects.
   `getVerifiedUser()` asks Supabase whether the session is still valid; the
-  chat, voice input, import and photo upload use it. `getOptionalUser()` and `requireUser()`
+  chat, voice input, import, photo upload and the onboarding action
+  (`markOnboardingSeenAction`) use it. `getOptionalUser()` and `requireUser()`
   only check the token locally.
 - `supabase/migrations/`: database schema and RLS policies.
 - `tests/`: Playwright end-to-end tests. Controls that update the screen
