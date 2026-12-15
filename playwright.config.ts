@@ -34,8 +34,21 @@ export default defineConfig({
        so no test makes a live, paid OpenRouter call. This matters beyond the
        chat: saving a recipe also requests an embedding. The cookie name must
        match TEST_SUBSTITUTE_COOKIE; the server honours it only on `npm run dev`. */
+    /* The second cookie stops the welcome dialog ("How it works") from
+       opening by itself and covering the page; only tests/onboarding.spec.ts
+       removes it. Its name must match SKIP_ONBOARDING_COOKIE in lib/onboarding.ts. */
     storageState: {
       cookies: [
+        {
+          name: 'e2e-skip-onboarding',
+          value: '1',
+          domain: 'localhost',
+          path: '/',
+          expires: -1,
+          httpOnly: false,
+          secure: false,
+          sameSite: 'Lax',
+        },
         {
           name: 'e2e-fake-ai',
           value: '1',
