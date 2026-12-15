@@ -71,3 +71,4 @@ A small web app where each signed-in user keeps their own private recipes (title
 - Deploy to Vercel after the first working feature, then check the deployed app in an incognito window as a brand-new, signed-out visitor.
 - Finish with a full `/security-scan`, fix critical and high findings, then rescan in a fresh Claude Code session.
 - Commit messages must be descriptive. Never "updates" or "fix stuff".
+- Releases are tagged by hand on `main` with semantic versioning (`vX.Y.Z`): bump the version in a branch with `npm version X.Y.Z --no-git-tag-version` (updates `package.json` and `package-lock.json`), merge it, then tag that merge commit with an annotated tag and push the tag. Not every merge or deploy is a release. Never create or push a tag without being asked.

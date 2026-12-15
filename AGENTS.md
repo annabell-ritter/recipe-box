@@ -216,6 +216,14 @@ files are still never stored.
   wait for the server action's response before loading another page; see
   `toggleHeart()` in `tests/helpers.ts`.
 
+## Releases
+
+Every merge into `main` deploys, but only chosen merges are releases. A
+release is tagged by hand on `main` with semantic versioning (`vX.Y.Z`): bump
+the version in a branch with `npm version X.Y.Z --no-git-tag-version`, merge
+it, then tag that merge commit with an annotated tag. Never create or push a
+tag without being asked.
+
 See `README.md` for setup and how the app works, and `CLAUDE.md` for the
 project rules (auth, data access, security and workflow).
 
