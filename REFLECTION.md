@@ -395,3 +395,30 @@ were fixed and what was changed for each.
     development still uses `http://localhost:3000`.
   - The login and security-header tests still pass. The effect only shows
     on a Vercel production deployment.
+
+---
+
+# Reflection: code review of the onboarding dialog
+
+Branch `feature/onboarding` (PR #30), reviewed on 2026-12-15 with
+`/code-review` after the PR was opened. This section lists the one finding
+and what was changed.
+
+### A second account in the same tab never got its welcome dialog
+- **Finding:** to stop the dialog from reopening on the next page before the
+  "seen" save had reached the server, the browser remembered "closed in this
+  tab" until the next full page load. Login and logout do not reload the
+  page (both use `router.push`), so that memory survived them. If one person
+  closed the dialog, logged out, and another person logged in in the same
+  tab, the second account never saw its dialog until a reload, even though
+  it was still marked as not seen. Nothing was saved wrongly. (Important.)
+- **Fix:**
+  - The header now passes the signed-in user's id to the dialog, and the
+    browser remembers *which user* closed it. The dialog stays closed only
+    for that user, so another account in the same tab gets its own dialog
+    straight away.
+  - The onboarding test now logs out and in again in the same tab and checks
+    the dialog stays closed for the same account. The case of two different
+    accounts cannot be tested automatically, because the tests have only one
+    test user.
+  - Lint, the type check, and the onboarding and login tests pass.
