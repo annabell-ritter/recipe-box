@@ -47,7 +47,6 @@ export async function createRecipeViaUi(
 
 /** Deletes every listed recipe with one of these titles (cleanup). */
 export async function deleteRecipesViaUi(page: Page, titles: string[]) {
-  page.on('dialog', (dialog) => dialog.accept());
   await page.goto('/recipes');
   // The list streams in after the page shell: wait until it (or the empty
   // state) is there before counting, or the cleanup would see nothing.
@@ -58,6 +57,12 @@ export async function deleteRecipesViaUi(page: Page, titles: string[]) {
     const item = recipeItem(page, title);
     while ((await item.count()) > 0) {
       await item.first().getByRole('button', { name: `Delete ${title}` }).click();
+      const dialog = page.getByRole('alertdialog');
+      await dialog.getByRole('button', { name: 'Delete' }).click();
+      // While the dialog is open, the page behind it is aria-hidden, so role
+      // locators find nothing there: wait until the delete has finished and
+      // the dialog is gone before checking the list.
+      await expect(dialog).toHaveCount(0);
       await expect(item).toHaveCount(0);
     }
   }

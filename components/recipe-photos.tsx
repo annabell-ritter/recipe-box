@@ -5,6 +5,16 @@ import { ImagePlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   removeRecipePhotoAction,
   uploadRecipePhotoAction,
 } from "@/app/recipes/actions";
@@ -34,6 +44,10 @@ export function RecipePhotos({ recipeId, photos }: RecipePhotosProps) {
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [busy, setBusy] = useState<"upload" | string | null>(null);
+  // The photo shown in the remove dialog. Kept after closing so the text
+  // doesn't change while the dialog fades out.
+  const [confirming, setConfirming] = useState<{ id: string; number: number } | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isFull = photos.length >= PHOTO_MAX_PER_RECIPE;
@@ -103,7 +117,10 @@ export function RecipePhotos({ recipeId, photos }: RecipePhotosProps) {
                 variant="secondary"
                 size="icon"
                 className="absolute right-2 top-2 h-8 w-8 shadow"
-                onClick={() => handleRemove(photo.id)}
+                onClick={() => {
+                  setConfirming({ id: photo.id, number: index + 1 });
+                  setConfirmOpen(true);
+                }}
                 disabled={isPending}
                 aria-label={`Remove photo ${index + 1}`}
               >
@@ -118,6 +135,32 @@ export function RecipePhotos({ recipeId, photos }: RecipePhotosProps) {
           ))}
         </ul>
       )}
+
+      <AlertDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove photo?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Photo {confirming?.number} will be deleted from this recipe right away, without
+              pressing Save. This can&rsquo;t be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="w-full sm:w-auto">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="w-full sm:w-auto"
+              onClick={() => {
+                if (confirming) handleRemove(confirming.id);
+              }}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {isFull ? (
         <p className="text-sm text-muted-foreground">
