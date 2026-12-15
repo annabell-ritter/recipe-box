@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { shouldShowOnboarding } from "@/lib/onboarding";
 import { LogoutButton } from "@/components/logout-button";
 import { NavLinks } from "@/components/nav-links";
+import { Onboarding } from "@/components/onboarding";
 import { Wordmark } from "@/components/wordmark";
 
 /**
@@ -10,7 +12,8 @@ import { Wordmark } from "@/components/wordmark";
  * signed-out visitors, but this check does not rely on it.
  */
 export async function SignedInShell({ children }: { children: React.ReactNode }) {
-  await requireUser();
+  const user = await requireUser();
+  const showOnboarding = await shouldShowOnboarding();
 
   return (
     <div className="flex min-h-screen flex-col">
@@ -22,7 +25,10 @@ export async function SignedInShell({ children }: { children: React.ReactNode })
             </Link>
             <NavLinks />
           </div>
-          <LogoutButton />
+          <div className="flex items-center gap-1">
+            <Onboarding userId={user.id} showOnStart={showOnboarding} />
+            <LogoutButton />
+          </div>
         </nav>
       </header>
       <main className="mx-auto w-full max-w-3xl flex-1 px-5 py-8 sm:py-10">{children}</main>

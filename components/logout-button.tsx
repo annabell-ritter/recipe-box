@@ -16,9 +16,11 @@ export function LogoutButton() {
   };
 
   return (
-    <Button variant="ghost" size="sm" onClick={logout}>
+    // On phones only the icon shows (the header is too narrow for every label);
+    // the label stays for screen readers.
+    <Button variant="ghost" size="sm" onClick={logout} className="px-2 sm:px-3">
       <LogOut aria-hidden="true" />
-      Logout
+      <span className="sr-only sm:not-sr-only">Logout</span>
     </Button>
   );
 }
