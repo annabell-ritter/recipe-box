@@ -94,7 +94,15 @@ test('upload a photo below the instructions; it is stored without metadata, then
   expect(bytes.includes(Buffer.from('TestCam'))).toBe(false);
   expect(bytes.includes(Buffer.from('GPS'))).toBe(false);
 
+  const dialog = page.getByRole('alertdialog', { name: 'Remove photo?' });
   await page.getByRole('button', { name: 'Remove photo 1' }).click();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(photoList(page).getByRole('listitem')).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Remove photo 1' }).click();
+  await dialog.getByRole('button', { name: 'Remove' }).click();
+  await expect(dialog).toHaveCount(0);
   await expect(photoList(page)).toHaveCount(0);
   await expect(page.getByText('0 of 5')).toBeVisible();
 });

@@ -73,7 +73,7 @@ test('edit: change a recipe and see the change in the list', async ({ page }) =>
   await expect(recipeItem(page, title)).toHaveCount(0);
 });
 
-test('delete: remove a recipe and see it disappear', async ({ page }) => {
+test('delete: cancel keeps the recipe, confirming in the dialog removes it', async ({ page }) => {
   const title = uniqueTitle('delete');
   createdTitles.push(title);
 
@@ -83,8 +83,22 @@ test('delete: remove a recipe and see it disappear', async ({ page }) => {
     instructions: 'Squeeze it.',
   });
 
-  page.once('dialog', (dialog) => dialog.accept());
-  await recipeItem(page, title).getByRole('button', { name: `Delete ${title}` }).click();
+  const deleteButton = recipeItem(page, title).getByRole('button', { name: `Delete ${title}` });
+  const dialog = page.getByRole('alertdialog', { name: 'Delete recipe?' });
+
+  // Cancel closes the dialog and keeps the recipe.
+  await deleteButton.click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(title)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(recipeItem(page, title)).toBeVisible();
+
+  // Delete in the dialog removes it.
+  await deleteButton.click();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  // The list behind the open dialog is aria-hidden: wait for it to close first.
+  await expect(dialog).toHaveCount(0);
 
   await expect(page).toHaveURL(/\/recipes$/);
   await expect(recipeItem(page, title)).toHaveCount(0);
