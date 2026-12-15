@@ -422,3 +422,139 @@ and what was changed.
     accounts cannot be tested automatically, because the tests have only one
     test user.
   - Lint, the type check, and the onboarding and login tests pass.
+
+---
+
+# Reflection: security scan after the onboarding dialog
+
+Branch `fix/security-scan-2`, after a `/security-scan` on 2026-12-15 that
+ran the Supabase, Next.js and Vercel scanners. Nothing Critical or High was
+found. This section lists the three findings that were fixed and what was
+changed for each, then the findings that were reviewed and deliberately left
+as they are, with the reasons.
+
+### Direct Storage uploads skipped the 5-photo limit
+- **Finding:** the 5-photo limit only applied to `recipes.photo_paths`. A
+  signed-in user could call the Storage API directly with the publishable
+  key and upload any number of files into their own `{user_id}/{recipe_id}/`
+  folder, so one account could fill up storage. These uploads also skip the
+  server's re-encoding, which was already known (see CLAUDE.md). (Medium.)
+- **Fix:**
+  - The upload policy on `storage.objects` now also refuses an upload once
+    the recipe's folder already holds 5 files (subfolders included).
+  - The first migration (`20261215121639`) counted the files with a
+    subquery on `storage.objects` inside that table's own policy. Postgres
+    rejects that as "infinite recursion detected in policy", so every photo
+    upload failed, in the live app too, for a few minutes until the
+    follow-up was pushed. The photo tests caught it straight away.
+  - The follow-up migration (`20261215122218`) moves the count into
+    `private.recipe_photo_file_count()`. It is security invoker, so RLS still
+    applies and a user only counts their own files, and it lives in a
+    `private` schema the Data API does not expose. Before pushing it, the
+    migration and six uploads were tried in a transaction that was rolled
+    back: uploads 1 to 5 passed and the 6th was refused.
+  - Two uploads sent at exactly the same moment can still both pass, so a
+    folder can briefly hold a little over 5 files. The limit is per recipe,
+    not per account. Direct uploads still keep their photo metadata.
+  - All photo tests and the full test suite pass, and no test recipes or
+    orphan photo files were left behind.
+- **Lesson:** a policy must never query its own table. Put such a check in a
+  function, and try a new Storage or RLS policy in a rolled-back
+  transaction before pushing it to the shared project.
+
+### New tables gave anon and authenticated rights by default
+- **Finding:** Supabase's default privileges gave `anon` and
+  `authenticated` TRUNCATE, REFERENCES, TRIGGER and MAINTAIN on every table
+  the `postgres` role creates in `public`. The Data API cannot use these
+  rights and the existing tables never had them, so there was no current
+  impact, but RLS does not apply to TRUNCATE. (Medium, closer to Low in
+  practice.)
+- **Fix:**
+  - A migration (`20261215123819`) revokes these default rights for future
+    tables. `recipes` and `chat_messages` are unchanged, and `service_role`
+    keeps its defaults.
+  - It was tried first in a rolled-back transaction: a table created before
+    the change got the four rights, one created after got none.
+  - Every new table migration should still start with `revoke all ... from
+    anon, authenticated` and grant only what the app needs.
+  - The full test suite passes.
+
+### The onboarding action did not check the user itself
+- **Finding:** `markOnboardingSeenAction` was the only exported Server
+  Action without its own user check. It relied on Supabase Auth rejecting
+  `updateUser()` for a signed-out caller. Nothing could go wrong today, but
+  a later change could have added work before the user was checked. (Low.)
+- **Fix:**
+  - The action now calls `getVerifiedUser()` (`getUser()`, so a token from a
+    logged-out session does not pass) and returns `{ ok: false }` when
+    nobody is signed in. It does not redirect: the dialog is only being
+    closed, and it opens again on the next visit if the save fails.
+  - Lint, the type check and the onboarding tests pass. No test covers a
+    signed-out call: the dialog only appears for a signed-in user, and
+    calling the action's internal Next.js endpoint from a test would be
+    fragile.
+
+### Accepted: `process.env` is read outside the data layer
+- **Finding:** the Next.js data-security guide recommends reading
+  environment variables only in the server-only data layer. Two places read
+  them elsewhere: `app/layout.tsx` (`VERCEL_ENV`,
+  `VERCEL_PROJECT_PRODUCTION_URL`, `VERCEL_URL`, to build the base address
+  for the page metadata) and `app/chat/actions.ts` (`NODE_ENV`, so the
+  recipe-search debug log only runs on `npm run dev`). (Low.)
+- **Why it stays:**
+  - None of these values is secret: they are the app's public address and
+    whether it runs in development or production.
+  - The rule exists to keep secrets in one place, and the only secret,
+    `OPENROUTER_API_KEY`, is already read only in `lib/ai.ts` (server-only).
+  - Checking `NODE_ENV` this way is normal in Next.js, and
+    `lib/onboarding.ts` and `lib/ai-test-substitute.ts` do the same.
+  - Moving the reads into a config helper would add a file and a layer of
+    indirection without making the app safer.
+- **Revisit if:** a new secret is ever read outside `lib/`; it belongs in a
+  server-only module like `lib/ai.ts`.
+
+### Accepted: the user's own id is passed to the onboarding dialog
+- **Finding:** `components/signed-in-shell.tsx` passes the signed-in user's
+  id to the welcome dialog (`components/onboarding.tsx`), a Client
+  Component, so the id is sent to the browser. The guide recommends sending
+  Client Components as little data as possible. (Low.)
+- **Why it stays:**
+  - It is only the signed-in user's own id, which is already in the session
+    token in their own cookies, so the browser learns nothing new.
+  - A user id grants no access: every data operation checks the session on
+    the server, and RLS checks ownership in the database.
+  - The dialog only keeps it in memory to remember who closed it in this
+    tab. That fixed a real bug (see "A second account in the same tab never
+    got its welcome dialog" above). Replacing it with another value would
+    add code and risk bringing that bug back.
+- **Revisit if:** the dialog ever needs more than the user's own id, or the
+  id is used for anything other than this check.
+
+### Accepted: the Content-Security-Policy allows inline scripts
+- **Finding:** the CSP in `next.config.ts` allows
+  `script-src 'self' 'unsafe-inline'`, so if an XSS bug ever let someone put
+  HTML into a page, the CSP would not stop an inline script from running.
+  The rest of the policy is strict (no `*` sources, `object-src 'none'`,
+  `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`).
+  (Medium.)
+- **Why it stays:**
+  - Next.js itself writes inline scripts into every page (to hand the page
+    data to React), and `next-themes` writes one to set dark or light mode
+    before the page appears. Removing `'unsafe-inline'` without a
+    replacement would break the pages.
+  - The strict replacement is a nonce per request, set in `proxy.ts`. It
+    requires every page to render per request, which means turning off
+    `cacheComponents` and losing prerendered pages such as `/auth/login`.
+    Hashes do not work for Next.js's per-page scripts, and the experimental
+    `experimental.sri` only covers script files, not inline scripts.
+  - The Next.js guide (`node_modules/next/dist/docs/app/guides/content-security-policy.md`,
+    "Without Nonces") lists this policy as the supported option for apps
+    that do not need nonces.
+  - The main XSS protections are in place: React escapes all text, the code
+    has no `dangerouslySetInnerHTML`, links in AI replies are rebuilt from a
+    fixed list, and URL parameters are checked before use. Server checks and
+    RLS keep any damage to the signed-in user's own data.
+- **Revisit if:** the app starts rendering HTML from users or the AI, adds
+  third-party scripts, or starts holding more sensitive data. Then roll out
+  a nonce CSP as `Content-Security-Policy-Report-Only` first, check every
+  page for reported violations, and only then enforce it.
