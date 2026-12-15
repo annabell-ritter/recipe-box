@@ -37,11 +37,13 @@ const STEPS: { icon: LucideIcon; title: string; text: string }[] = [
   },
 ];
 
-// Remembers a close in this tab until the next full page load. Each section
-// (recipes, chat, favourites) renders its own header, so moving to another
-// section right after closing could otherwise reopen the dialog before the
-// "seen" save has reached the server.
-let closedInThisTab = false;
+// Remembers which user closed the dialog in this tab, until the next full
+// page load. Each section (recipes, chat, favourites) renders its own header,
+// so moving to another section right after closing could otherwise reopen the
+// dialog before the "seen" save has reached the server. It stores the user id,
+// not just "closed": login and logout do not reload the page, so another
+// account signing in in the same tab must still get its own dialog.
+let closedForUserId: string | null = null;
 
 /**
  * The "How it works" button in the header and the welcome dialog it opens.
@@ -49,8 +51,8 @@ let closedInThisTab = false;
  * the server from the user's metadata). Closing it that first time saves
  * "seen"; reopening it with the button saves nothing.
  */
-export function Onboarding({ showOnStart }: { showOnStart: boolean }) {
-  const [open, setOpen] = useState(showOnStart && !closedInThisTab);
+export function Onboarding({ userId, showOnStart }: { userId: string; showOnStart: boolean }) {
+  const [open, setOpen] = useState(showOnStart && closedForUserId !== userId);
   const [step, setStep] = useState(0);
   const [needsSave, setNeedsSave] = useState(showOnStart);
 
@@ -62,7 +64,7 @@ export function Onboarding({ showOnStart }: { showOnStart: boolean }) {
   function handleOpenChange(next: boolean) {
     setOpen(next);
     if (next || !needsSave) return;
-    closedInThisTab = true;
+    closedForUserId = userId;
     setNeedsSave(false);
     // If the save fails, the dialog simply opens again on the next visit.
     markOnboardingSeenAction().catch(() => {});

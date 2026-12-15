@@ -102,6 +102,14 @@ test.describe('welcome dialog', () => {
     await expect(page.getByRole('heading', { name: 'Chat', exact: true })).toBeVisible();
     await expect(dialog).toHaveCount(0);
 
+    // Logging out and in again in the same tab (no full page load) keeps it
+    // closed for the same account.
+    await page.getByRole('button', { name: 'Logout' }).click();
+    await expect(page).toHaveURL(/\/auth\/login$/);
+    await logIn(page);
+    await expect(page.getByRole('heading', { name: 'Your recipes', exact: true })).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+
     // How it works opens it again at the first step; Escape closes it.
     await page.getByRole('button', { name: 'How it works' }).click();
     await expect(dialog.getByRole('heading', { name: 'Your private recipe box' })).toBeVisible();

@@ -12,7 +12,7 @@ import { Wordmark } from "@/components/wordmark";
  * signed-out visitors, but this check does not rely on it.
  */
 export async function SignedInShell({ children }: { children: React.ReactNode }) {
-  await requireUser();
+  const user = await requireUser();
   const showOnboarding = await shouldShowOnboarding();
 
   return (
@@ -26,7 +26,7 @@ export async function SignedInShell({ children }: { children: React.ReactNode })
             <NavLinks />
           </div>
           <div className="flex items-center gap-1">
-            <Onboarding showOnStart={showOnboarding} />
+            <Onboarding userId={user.id} showOnStart={showOnboarding} />
             <LogoutButton />
           </div>
         </nav>
