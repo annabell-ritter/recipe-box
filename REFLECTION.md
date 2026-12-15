@@ -529,3 +529,32 @@ as they are, with the reasons.
     add code and risk bringing that bug back.
 - **Revisit if:** the dialog ever needs more than the user's own id, or the
   id is used for anything other than this check.
+
+### Accepted: the Content-Security-Policy allows inline scripts
+- **Finding:** the CSP in `next.config.ts` allows
+  `script-src 'self' 'unsafe-inline'`, so if an XSS bug ever let someone put
+  HTML into a page, the CSP would not stop an inline script from running.
+  The rest of the policy is strict (no `*` sources, `object-src 'none'`,
+  `base-uri 'self'`, `form-action 'self'`, `frame-ancestors 'none'`).
+  (Medium.)
+- **Why it stays:**
+  - Next.js itself writes inline scripts into every page (to hand the page
+    data to React), and `next-themes` writes one to set dark or light mode
+    before the page appears. Removing `'unsafe-inline'` without a
+    replacement would break the pages.
+  - The strict replacement is a nonce per request, set in `proxy.ts`. It
+    requires every page to render per request, which means turning off
+    `cacheComponents` and losing prerendered pages such as `/auth/login`.
+    Hashes do not work for Next.js's per-page scripts, and the experimental
+    `experimental.sri` only covers script files, not inline scripts.
+  - The Next.js guide (`node_modules/next/dist/docs/app/guides/content-security-policy.md`,
+    "Without Nonces") lists this policy as the supported option for apps
+    that do not need nonces.
+  - The main XSS protections are in place: React escapes all text, the code
+    has no `dangerouslySetInnerHTML`, links in AI replies are rebuilt from a
+    fixed list, and URL parameters are checked before use. Server checks and
+    RLS keep any damage to the signed-in user's own data.
+- **Revisit if:** the app starts rendering HTML from users or the AI, adds
+  third-party scripts, or starts holding more sensitive data. Then roll out
+  a nonce CSP as `Content-Security-Policy-Report-Only` first, check every
+  page for reported violations, and only then enforce it.
